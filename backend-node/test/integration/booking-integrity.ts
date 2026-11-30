@@ -160,7 +160,7 @@ export async function verifyBookingIntegrity(pool: Pool, first: Fixture, busines
   await assert.rejects(createAppointment(pool,pilot),code('conflict'));
 
   await pool.execute('UPDATE businesses SET is_public=TRUE WHERE id=?',[business]);
-  const freed = plus(first.startAt, 540);
+  const freed = plus(first.startAt, 480);
   const held = await createBooking(pool, {...quoted({...second, startAt: freed}), quote: freshQuote});
   await cancelAppointment(pool, { actorId: second.actorId, appointmentId: held.appointment.id });
   const freedRange = { businessId: business, professionalId: professional, serviceId: service, from: freed, to: plus(freed, 30) };
@@ -170,8 +170,9 @@ export async function verifyBookingIntegrity(pool: Pool, first: Fixture, busines
     [otherCustomer, `cancel-${otherCustomer}@example.test`, 'synthetic fixture', 'Otro cliente']);
   const rebooked = await createBooking(pool, {...quoted({...second, actorId: otherCustomer, startAt: freed}), quote: freshQuote});
   assert.equal(rebooked.appointment.startAt, freed);
-  const third = await createBooking(pool, {...quoted({...second, actorId: otherCustomer, startAt: plus(freed, 30)}), quote: freshQuote});
-  assert.equal(third.appointment.startAt, plus(freed, 30));
+  const extra = plus(freed, 30);
+  const third = await createBooking(pool, {...quoted({...second, actorId: otherCustomer, startAt: extra}), quote: freshQuote});
+  assert.equal(third.appointment.startAt, extra);
 
   const pastId = randomUUID();
   await pool.execute(
