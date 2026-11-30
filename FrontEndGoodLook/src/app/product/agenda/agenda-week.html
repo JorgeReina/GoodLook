@@ -23,10 +23,13 @@
               <p>Cierre · {{ displayInstant(closure.startAt, result.agenda.timezone) }}–{{ displayInstant(closure.endAt, result.agenda.timezone) }}</p>
             }
             @for (item of day.appointments; track item.id) {
-              <article class="gl-appointment">
+              <article class="gl-appointment" [attr.data-status]="item.status">
                 <strong>{{ item.serviceName }} · {{ item.customerName }}</strong>
                 <p>{{ displayInstant(item.startAt, result.agenda.timezone) }}–{{ displayInstant(item.endAt, result.agenda.timezone) }}</p>
-                <p>{{ appointmentStates[item.status] ?? item.status }}</p>
+                <p>
+                  <span class="gl-visually-hidden">Estado de la cita: </span>
+                  <span class="gl-appointment-status" [attr.data-status]="item.status">{{ statusLabel(item.status) }}</span>
+                </p>
                 @if (item.notes) { <p>{{ item.notes }}</p> }
               </article>
             }

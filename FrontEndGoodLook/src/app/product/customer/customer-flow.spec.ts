@@ -259,4 +259,19 @@ describe('Recorrido cliente de producto', () => {
     expect(content().textContent).toContain('18,00');
     expect(content().textContent).toContain('26,00');
   });
+
+  it('acepta status completed en Mis citas y no filtra el listado en el cliente', async () => {
+    await harness.navigateByUrl('/mis-citas');
+    const request = http.expectOne(item => item.url === '/api/me/bookings');
+    expect(request.request.params.get('status')).toBeNull();
+    const appointment = { id: 'done', businessId: business.id, businessName: business.name, timezone: business.timezone,
+      professionalId: professional.id, professionalName: professional.displayName, serviceId: service.id, serviceName: service.name,
+      startAt: '2026-01-02T10:00:00.000Z', endAt: '2026-01-02T10:30:00.000Z',
+      priceCents: 1800, currency: 'EUR', status: 'completed' as const };
+    request.flush({ items: [appointment], nextCursor: null });
+    render();
+    expect(content().textContent).toContain('Completada');
+    expect(content().textContent).toContain('Estudio de prueba');
+    expect(content().querySelectorAll('li').length).toBe(1);
+  });
 });

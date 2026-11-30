@@ -1,17 +1,44 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { AGENDA_APPOINTMENT_STATUS_LABELS, appointmentStatusLabel } from '../api/appointment-status';
 import { StatusMessage } from '../shared/status-message';
 import { Agenda, AgendaApi } from './agenda-api';
 import { businessDay, displayDay, displayInstant, mondayOf, shiftDays } from './week';
 
 type State = { kind: 'loading' | 'error' } | { kind: 'ready'; agenda: Agenda };
-const appointmentStates: Record<string, string> = { booked: 'Confirmada', completed: 'Completada', cancelled: 'Cancelada', no_show: 'No asistió' };
 
 @Component({
   selector: 'gl-agenda-week',
   imports: [StatusMessage],
   templateUrl: './agenda-week.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .gl-appointment-status {
+      display: inline-block;
+      font-weight: 650;
+    }
+    .gl-appointment-status[data-status="completed"] {
+      padding: .15rem .55rem;
+      border-radius: .35rem;
+      background: #d7e6dc;
+      color: #17382d;
+    }
+    .gl-appointment[data-status="completed"] {
+      border-inline-start-color: #17382d;
+    }
+    .gl-visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  `,
 })
 export class AgendaWeek {
   readonly businessId = input.required<string>();
@@ -36,7 +63,7 @@ export class AgendaWeek {
   )), { initialValue: { kind: 'loading' } as State });
   protected readonly displayDay = displayDay;
   protected readonly displayInstant = displayInstant;
-  protected readonly appointmentStates = appointmentStates;
+  protected readonly statusLabel = (status: string) => appointmentStatusLabel(status, AGENDA_APPOINTMENT_STATUS_LABELS);
 
   protected readonly days = computed(() => {
     const state = this.state();

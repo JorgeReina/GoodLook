@@ -1,6 +1,7 @@
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map } from 'rxjs';
+import type { AppointmentStatus } from '../api/appointment-status';
 import type { PublicBusiness } from '../api/contracts';
 
 export const CATALOG_PAGE_SIZE = 50;
@@ -46,7 +47,7 @@ export interface BookingReceipt extends Slot {
   id: string;
   priceCents: number;
   currency: string;
-  status: string;
+  status: AppointmentStatus;
 }
 
 export interface CustomerAppointment extends BookingReceipt {
