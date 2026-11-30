@@ -638,6 +638,30 @@ paths:
                 required: [error]
                 properties:
                   error: { type: string, enum: [Unavailable] }
+  /api/appointments/{id}/cancel:
+    post:
+      tags: [citas-piloto]
+      operationId: postApiAppointmentsIdCancel
+      summary: Cancelar una cita del piloto
+      description: Solo el cliente de la cita. El hueco queda libre.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Uuid' }
+      responses:
+        '413': { $ref: '#/components/responses/RequestTooLarge' }
+        '200':
+          description: Cita cancelada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Appointment' }
+        '400': { $ref: '#/components/responses/AppointmentError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
+        '409': { $ref: '#/components/responses/AppointmentError' }
   /api/appointments:
     post:
       tags: [citas-piloto]
@@ -668,7 +692,9 @@ paths:
       tags: [citas-piloto]
       operationId: getApiAppointmentsMe
       summary: Citas del cliente autenticado
-      description: Intervalo máximo de 31 días. Como máximo 100 citas, por `start_at`.
+      description: |
+        Intervalo máximo de 31 días. Como máximo 100 citas, por `start_at`.
+        Omite las citas `completed` y las `booked` cuyo `endAt` ya pasó.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/From' }
@@ -714,6 +740,48 @@ paths:
         '400': { $ref: '#/components/responses/AppointmentError' }
         '401': { $ref: '#/components/responses/UnauthorizedError' }
         '403': { $ref: '#/components/responses/AppointmentError' }
+  /api/bookings/{id}/cancel:
+    post:
+      tags: [reservas]
+      operationId: postApiBookingsIdCancel
+      summary: Cancelar una cita de producto
+      description: |
+        Solo el cliente de la cita. El hueco queda libre. Una cita ya
+        cancelada responde 200. No hay tope de citas activas por cliente.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Uuid' }
+      responses:
+        '413': { $ref: '#/components/responses/RequestTooLarge' }
+        '200':
+          description: Cita cancelada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Appointment' }
+        '400': { $ref: '#/components/responses/CodeInvalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: Origen distinto o la cita no es del cliente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string, enum: [forbidden] }
+        '409':
+          description: La cita ya no se puede cancelar.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string, enum: [conflict] }
   /api/bookings:
     post:
       tags: [reservas]
@@ -786,7 +854,11 @@ paths:
       tags: [producto]
       operationId: getApiMeBookings
       summary: Citas de producto del cliente
-      description: Ventana máxima de 31 días. `cursor` es opaco y solo vale dentro de esa ventana.
+      description: |
+        Ventana máxima de 31 días. `cursor` es opaco y solo vale dentro de esa ventana.
+        Omite las citas `completed` y las `booked` cuyo `endAt` ya pasó. El negocio
+        sigue viéndolas en `/api/agenda` como `completed`. No hay tope de citas
+        activas por cliente.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/From' }

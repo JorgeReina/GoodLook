@@ -165,7 +165,8 @@ Hay dos familias conviviendo. El piloto sigue usando el catálogo y las citas de
 | `GET /api/catalog/businesses/:id/services` | No | Oferta activa reservable de ese negocio. |
 | `GET /api/catalog/businesses/:id/professionals?serviceId=` | No | Profesionales vinculados, con membresía, asignación y horario, para ese servicio. |
 | `GET /api/me/memberships` | Sí | Pertenencias activas de la sesión. |
-| `GET /api/me/bookings` | Sí | Citas del cliente entre `from` y `to`. |
+| `GET /api/me/bookings` | Sí | Citas del cliente entre `from` y `to`. Omite las completadas. |
+| `POST /api/bookings/:id/cancel` | Sí | Cancela la cita del cliente de la sesión. `200`. |
 | `GET /api/agenda` | Sí | Semana de un profesional: horario, cierres y citas. |
 | `POST /api/manage/businesses` | Sí | Alta de negocio con ficha (`name`, `timezone`, `sector`, `address`). Queda privado. |
 | `GET /api/manage/businesses/:id` | Sí | Ficha, servicios y equipo del negocio. |
@@ -195,17 +196,19 @@ La API reserva. El piloto y el producto escriben en la tabla `appointments` medi
 | --- | --- | --- |
 | `GET /api/appointments/availability` | Huecos orientativos. No aparta el hueco. | No |
 | `POST /api/appointments` | Reserva del piloto. `201` y la cita. | Sí |
-| `GET /api/appointments/me` | Citas del cliente entre `from` y `to`. Máximo 31 días y 100 filas. | Sí |
-| `GET /api/appointments/agenda` | Citas de un profesional en un intervalo de hasta 31 días. | Sí |
-| `POST /api/bookings` | Reserva de producto, con clave de idempotencia y oferta confirmada. | Sí |
-| `GET /api/me/bookings` | Citas de producto del cliente, con cursor. | Sí |
+| `GET /api/appointments/me` | Citas del cliente entre `from` y `to`. Máximo 31 días y 100 filas. Omite `completed`. | Sí |
+| `POST /api/appointments/:id/cancel` | Cancela la cita del cliente de la sesión. | Sí |
+| `GET /api/appointments/agenda` | Citas de un profesional en un intervalo de hasta 31 días. Una `booked` vencida se lee como `completed`. | Sí |
+| `POST /api/bookings` | Reserva de producto, con clave de idempotencia y oferta confirmada. Sin tope de citas activas por cliente. | Sí |
+| `POST /api/bookings/:id/cancel` | Cancela la cita del cliente de la sesión. El hueco queda libre. | Sí |
+| `GET /api/me/bookings` | Citas de producto del cliente, con cursor. Omite `completed`. | Sí |
 | `GET /api/agenda` | Semana local de un profesional: horario, cierres y citas. | Sí |
 
 ### Consulta de huecos
 
 `GET /api/appointments/availability` exige negocio publicado, profesional activo y servicio activo y asignado. `from` y `to` son UTC con milisegundos y la ventana no pasa de siete días. Genera candidatos futuros en pasos de 15 minutos UTC que caben enteros en la jornada de ese día, en la zona IANA del negocio. Acepta un fin exacto a las 24:00. Descarta un hueco que cruce medianoche o un cambio de desfase. En la hora repetida de otoño los dos instantes UTC se calculan por separado.
 
-Resta las citas `booked`, `completed` y `no_show` del perfil y, si el perfil tiene cuenta, las de los demás perfiles de esa cuenta. También resta los cierres `professional_closures` de ese perfil. Las canceladas no ocupan. Si hay más de 100 franjas semanales o más de 5000 intervalos ocupados, responde error en vez de recortar y mostrar huecos falsos. La respuesta es `{ "timezone", "slots": [{ "startAt", "endAt" }] }` y no incluye clientes ni notas. Hay un límite de 30 consultas por minuto y por dirección de cliente, con la misma política de identidad que el acceso.
+Resta las citas `booked`, `completed` y `no_show` del perfil y, si el perfil tiene cuenta, las de los demás perfiles de esa cuenta. También resta los cierres `professional_closures` de ese perfil. Las canceladas no ocupan: otro cliente puede volver a reservar ese intervalo. Si hay más de 100 franjas semanales o más de 5000 intervalos ocupados, responde error en vez de recortar y mostrar huecos falsos. La respuesta es `{ "timezone", "slots": [{ "startAt", "endAt" }] }` y no incluye clientes ni notas. Hay un límite de 30 consultas por minuto y por dirección de cliente, con la misma política de identidad que el acceso.
 
 Dos clientes pueden ver el mismo hueco. La reserva no usa esa respuesta como bloqueo.
 
@@ -223,7 +226,11 @@ Las dos rutas abren una transacción `READ COMMITTED` y, si el motor informa un 
 4. En producto, si `priceCents`, `currency` o `durationMinutes` no coinciden con la `quote`, responder `409` `offer_changed` e incluir la oferta vigente. La transacción revierte la clave, así que se puede confirmar de nuevo.
 5. Calcular el fin sumando la duración del servicio. El intervalo tiene que caer en un solo tramo laboral de ese día local, o terminar justo a las 24:00 cuando el tramo termina a esa hora. Se rechaza cruzar de día, cruzar un cambio de desfase o terminar antes de empezar.
 6. Rechazar si un cierre del perfil solapa el intervalo. Rechazar si ya hay una cita `booked`, `completed` o `no_show` que solape, en ese perfil o en otro perfil de la misma cuenta profesional. El solape es semiabierto: hay conflicto cuando `start_at < fin` y `end_at > inicio`. Dos citas pueden quedar pegadas. Una cita cancelada deja el intervalo libre.
-7. Insertar la cita con estado `booked`, el precio y la moneda del servicio, y el intervalo calculado. En producto, guardar el identificador de la cita en la misma transacción que la clave.
+7. Insertar la cita con estado `booked`, el precio y la moneda del servicio, y el intervalo calculado. En producto, guardar el identificador de la cita en la misma transacción que la clave. No se cuenta ni se limita el número de citas activas del cliente.
+
+La cancelación del cliente abre la misma transacción `READ COMMITTED`, bloquea negocio, cuenta y perfil, relée la cita `FOR UPDATE` y pasa `booked` a `cancelled` si el intervalo aún no ha terminado. Si ya está cancelada, responde 200. Si el intervalo ya pasó, se trata como `completed` y responde 409.
+
+Al leer, una fila `booked` con `end_at` menor o igual que ahora se presenta como `completed`. El cliente no la ve en sus listados. La agenda de negocio, profesional y administrador sí.
 
 El piloto responde `201` con la cita. Un solape o una oferta ilocalizable usa `{ "error": "conflict" }` o `{ "error": "unavailable" }`. El producto traduce esos dos resultados a `409` `{ "code": "slot_unavailable" }`. Una reserva nueva de producto responde `201`; el reintento idéntico responde `200`.
 

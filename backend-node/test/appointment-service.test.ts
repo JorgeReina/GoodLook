@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AppointmentError, createAppointment, listProfessionalAgenda, type AppointmentPool, type SqlConnection } from '../src/appointments/service.js';
+import { AppointmentError, cancelAppointment, createAppointment, listProfessionalAgenda, type AppointmentPool, type SqlConnection } from '../src/appointments/service.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 class Connection implements SqlConnection {
@@ -39,6 +39,8 @@ test('creates own booking using server-side service duration and price inside tr
   const insert = db.calls.findIndex(c => c.sql.includes('INSERT INTO appointments'));
   assert.ok(lock >= 0 && lock < overlaps && overlaps < insert);
   assert.deepEqual(db.calls[overlaps].params.slice(0, 2),[details.professionalId,db.professionalUserId]);
+  assert.match(db.calls[overlaps].sql, /status IN \('booked','completed','no_show'\)/);
+  assert.equal(db.calls.some(c => /COUNT\s*\(/i.test(c.sql) && c.sql.includes('customer_user_id')), false);
 });
 
 test('overlap, unavailable professional or outside hours rolls back without insert', async () => {
@@ -139,14 +141,90 @@ test('customer appointment list scopes query to authenticated actor, interval an
     }
     return query(sql, params);
   };
-  const result = await listCustomerAppointments(pool(db), {actorId:id(3),from,to});
+  const result = await listCustomerAppointments(pool(db), {actorId:id(3),from,to}, {now: clock});
   const call=db.calls.find(c=>c.sql.includes('FROM appointments'))!;
   assert.match(call.sql,/customer_user_id\s*=\s*\?/i);
+  assert.match(call.sql,/status <> 'completed'/);
   assert.match(call.sql,/LIMIT\s+100/i);
-  assert.deepEqual(call.params,[id(3),'2030-01-01 00:00:00.000','2030-02-01 00:00:00.000']);
+  assert.deepEqual(call.params,[id(3),'2030-01-01 00:00:00.000','2030-02-01 00:00:00.000','2030-01-01 00:00:00.000']);
   assert.equal(result[0].startAt,'2030-01-07T10:00:00.000Z');
   assert.equal(result[0].priceCents,1500);
   assert.equal(db.released,1);
+});
+
+test('customer appointment list omits past booked rows that read as completed', async () => {
+  const {listCustomerAppointments} = await import('../src/appointments/service.js');
+  const db = new Connection();
+  const from = '2030-01-01T00:00:00.000Z', to = '2030-02-01T00:00:00.000Z';
+  const query = db.query.bind(db);
+  db.query = async (sql, params) => {
+    if (sql.includes('FROM appointments')) {
+      db.calls.push({sql,params:params ?? []});
+      return [[{id:id(8),business_id:id(1),professional_id:id(2),service_id:id(4),start_at:'2030-01-07 10:00:00.000',end_at:'2030-01-07 10:30:00.000',status:'booked',price_cents:1500,currency:'EUR'}], []];
+    }
+    return query(sql, params);
+  };
+  const result = await listCustomerAppointments(pool(db), {actorId:id(3),from,to}, {now: () => Date.parse('2030-01-07T11:00:00.000Z')});
+  assert.deepEqual(result, []);
+});
+
+test('professional agenda still returns a past booked row as completed', async () => {
+  const db = new Connection();
+  const query = db.query.bind(db);
+  db.query = async (sql, params) => {
+    if (sql.includes('FROM appointments')) {
+      db.calls.push({sql, params: params ?? []});
+      return [[{id:id(8),service_id:id(4),customer_user_id:id(3),start_at:'2030-01-07 10:00:00.000',end_at:'2030-01-07 10:30:00.000',status:'booked',notes:null}], []];
+    }
+    return query(sql, params);
+  };
+  const result = await listProfessionalAgenda(pool(db), {
+    actorId: id(3), businessId: id(1), professionalId: id(2),
+    from:'2030-01-07T00:00:00.000Z', to:'2030-01-14T00:00:00.000Z',
+  }, {now: () => Date.parse('2030-01-07T11:00:00.000Z')});
+  assert.equal(result[0].status, 'completed');
+});
+
+test('customer can cancel a future booked appointment and the update uses the occupancy lock order', async () => {
+  const db = new Connection();
+  const row = {id:id(8),business_id:id(1),professional_id:id(2),service_id:id(4),start_at:'2030-01-07 10:00:00.000',end_at:'2030-01-07 10:30:00.000',status:'booked',price_cents:1500,currency:'EUR'};
+  const query = db.query.bind(db);
+  db.query = async (sql, params) => {
+    db.calls.push({sql, params: params ?? []});
+    if (sql.includes('FROM appointments')) return [[row], []];
+    if (sql.includes('UPDATE appointments')) return [{affectedRows:1}, []];
+    return query(sql, params);
+  };
+  const result = await cancelAppointment(pool(db), {actorId:id(3), appointmentId:id(8)}, {now: clock});
+  assert.equal(result.status, 'cancelled');
+  const business = db.calls.findIndex(c => c.sql.includes('FROM businesses') && c.sql.includes('FOR UPDATE'));
+  const update = db.calls.findIndex(c => c.sql.includes("UPDATE appointments SET status='cancelled'"));
+  assert.ok(business >= 0 && business < update);
+  assert.equal(db.committed, 1);
+});
+
+test('cancelling a completed or foreign appointment does not update the row', async () => {
+  const past = new Connection();
+  const pastRow = {id:id(8),business_id:id(1),professional_id:id(2),service_id:id(4),start_at:'2030-01-07 10:00:00.000',end_at:'2030-01-07 10:30:00.000',status:'booked',price_cents:1500,currency:'EUR'};
+  const query = past.query.bind(past);
+  past.query = async (sql, params) => {
+    past.calls.push({sql, params: params ?? []});
+    if (sql.includes('FROM appointments')) return [[pastRow], []];
+    return query(sql, params);
+  };
+  await assert.rejects(cancelAppointment(pool(past), {actorId:id(3), appointmentId:id(8)}, {now: () => Date.parse('2030-01-07T11:00:00.000Z')}), /conflict/i);
+  assert.equal(past.calls.some(c => c.sql.includes('UPDATE appointments')), false);
+  const missing = new Connection();
+  const original = missing.query.bind(missing);
+  missing.query = async (sql, params) => {
+    if (sql.includes('FROM appointments')) {
+      missing.calls.push({sql, params: params ?? []});
+      return [[], []];
+    }
+    return original(sql, params);
+  };
+  await assert.rejects(cancelAppointment(pool(missing), {actorId:id(3), appointmentId:id(8)}, {now: clock}), /forbidden/i);
+  assert.equal(missing.calls.some(c => c.sql.includes('UPDATE appointments')), false);
 });
 
 test('customer appointment list rejects invalid or excessive ranges before database access', async () => {

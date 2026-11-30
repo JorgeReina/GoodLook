@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.js';
-import { createBooking, type AppointmentPool, type SqlConnection } from '../src/appointments/service.js';
+import { cancelAppointment, createBooking, type AppointmentPool, type SqlConnection } from '../src/appointments/service.js';
 import type { AuthStore, User } from '../src/auth/store.js';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -49,6 +49,22 @@ const appointments = {
   async book(input: Parameters<typeof createBooking>[1]) {
     latest.db = new Connection();
     return createBooking(pool(latest.db), input, { now: clock, createId: () => uuid(5) });
+  },
+  async cancel(input: Parameters<typeof cancelAppointment>[1]) {
+    latest.db = new Connection();
+    const row = {
+      id: input.appointmentId, business_id: uuid(1), professional_id: uuid(2), service_id: uuid(4),
+      start_at: '2030-01-07 10:00:00.000', end_at: '2030-01-07 10:30:00.000', status: 'booked',
+      price_cents: 1500, currency: 'EUR',
+    };
+    const original = latest.db.query.bind(latest.db);
+    latest.db.query = async (sql, params) => {
+      latest.db.calls.push({ sql, params: params ?? [] });
+      if (sql.includes('FROM appointments')) return [[row], []];
+      if (sql.includes('UPDATE appointments')) return [{ affectedRows: 1 }, []];
+      return original(sql, params);
+    };
+    return cancelAppointment(pool(latest.db), input, { now: clock });
   },
   async create() { return {}; },
   async agenda() { return []; },
@@ -101,4 +117,16 @@ test('booking API rejects a start offset by milliseconds from the 15-minute grid
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { code: 'invalid_input' });
   assert.equal(latest.db.calls.length, 0);
+});
+
+test('booking API cancels the session customer appointment and ignores actorId in the body', async () => {
+  const response = await fetch(base + '/api/bookings/' + uuid(5) + '/cancel', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin, cookie },
+    body: JSON.stringify({ actorId: uuid(9) }),
+  });
+  assert.equal(response.status, 200);
+  const appointment = await response.json() as { status: string; customerUserId: string };
+  assert.equal(appointment.status, 'cancelled');
+  assert.equal(appointment.customerUserId, user.id);
 });

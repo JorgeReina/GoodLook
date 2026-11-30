@@ -1,16 +1,18 @@
 import { Router } from 'express';
 import type { AuthStore } from '../auth/store.js';
 import { sessionUser } from '../auth/routes.js';
-import { AppointmentError, type BookingInput, createAppointment, listProfessionalAgenda } from './service.js';
+import { AppointmentError, type BookingInput, cancelAppointment, createAppointment, listProfessionalAgenda } from './service.js';
 import type { AvailabilityQuery } from './public-availability.js';
 import type { AvailabilityLimiter } from './rate-limit.js';
 import { clientAddress } from '../client-address.js';
 
 type CreateInput = Parameters<typeof createAppointment>[1];
 type AgendaInput = Parameters<typeof listProfessionalAgenda>[1];
+type CancelInput = Parameters<typeof cancelAppointment>[1];
 export interface AppointmentHandlers {
   book?(input:BookingInput):Promise<{replayed:boolean;appointment:unknown}>;
   create(input: CreateInput): Promise<unknown>;
+  cancel?(input: CancelInput): Promise<unknown>;
   agenda(input: AgendaInput): Promise<unknown>;
   mine?(input: { actorId: string; from: string; to: string }): Promise<unknown>;
   availability?(input: AvailabilityQuery): Promise<unknown>;
@@ -30,6 +32,16 @@ export function appointmentRoutes(store: AuthStore, allowedOrigin: string, handl
       if (!rate || typeof rate.allowed !== 'boolean' || (!rate.allowed && (!Number.isSafeInteger(rate.retryAfter) || rate.retryAfter < 1))) { res.status(503).json({error:'Unavailable'}); return; }
       if (!rate.allowed) { res.setHeader('Retry-After',String(rate.retryAfter)); res.status(429).json({error:'Too many requests'}); return; }
       const result = await handlers.availability({businessId:queryString(req.query.businessId), professionalId:queryString(req.query.professionalId), serviceId:queryString(req.query.serviceId), from:queryString(req.query.from), to:queryString(req.query.to)});
+      res.json(result);
+    } catch (error) { next(error); }
+  });
+  router.post('/:id/cancel', async (req, res, next) => {
+    try {
+      if (req.headers.origin !== allowedOrigin) { res.status(403).json({error:'Forbidden origin'}); return; }
+      const user = await sessionUser(req, store);
+      if (!user) { res.status(401).json({error:'Unauthorized'}); return; }
+      if (!handlers.cancel) { res.status(503).json({error:'Unavailable'}); return; }
+      const result = await handlers.cancel({actorId:user.id, appointmentId:queryString(req.params.id)});
       res.json(result);
     } catch (error) { next(error); }
   });

@@ -1,4 +1,5 @@
 import { AppointmentError, type AppointmentPool } from './service.js';
+import { OCCUPYING_STATUSES } from './status.js';
 
 export type AvailabilityPool = AppointmentPool;
 export interface AvailabilityQuery {businessId:string; professionalId:string; serviceId:string; from:string; to:string}
@@ -48,7 +49,7 @@ export async function publicAvailability(pool:AvailabilityPool,input:Availabilit
     WHERE business_id=? AND professional_id=? AND start_at < ? AND end_at > ?
     UNION ALL SELECT start_at,end_at FROM appointments
     WHERE (professional_id = ? OR professional_id IN (SELECT id FROM professionals WHERE user_id = ?))
-      AND status IN ('booked','completed','no_show') AND start_at < ? AND end_at > ? LIMIT 5001`,
+      AND status IN ${OCCUPYING_STATUSES} AND start_at < ? AND end_at > ? LIMIT 5001`,
     [input.businessId,input.professionalId,sqlTime(to),sqlTime(from),input.professionalId,service.user_id,sqlTime(to),sqlTime(from)]));
   // Do not truncate occupied appointments: omitted rows could create false availability.
   if(busyRows.length>5000)throw new AppointmentError('unavailable','Unavailable');

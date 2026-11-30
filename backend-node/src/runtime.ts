@@ -7,7 +7,7 @@ import { MysqlAgendaStore } from './product/agenda-store.js';
 import { MysqlAuthStore } from './auth/mysql-store.js';
 import { AuthRateLimiter, MysqlRateLimitStore } from './auth/rate-limit.js';
 import { loadConfig } from './config.js';
-import { createBooking, createAppointment, listProfessionalAgenda, listCustomerAppointments } from './appointments/service.js';
+import { cancelAppointment, createBooking, createAppointment, listProfessionalAgenda, listCustomerAppointments } from './appointments/service.js';
 import { MysqlProfessionalsStore } from './professionals/mysql-store.js';
 import { ProfessionalService } from './professionals/service.js';
 import { InvitationService } from './invitations/service.js';
@@ -61,6 +61,7 @@ export function createRuntime(env: NodeJS.ProcessEnv = process.env) {
     appointments: {
       book: input => createBooking(pool, input),
       create: input => createAppointment(pool, input),
+      cancel: input => cancelAppointment(pool, input),
       agenda: input => listProfessionalAgenda(pool, input),
       mine: input => listCustomerAppointments(pool, input),
       availability: input => publicAvailability(pool, input),

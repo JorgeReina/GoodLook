@@ -32,7 +32,7 @@ app.get('/health', (_req, res) => {
 
 if (options) {
   app.use('/api/auth', authRoutes(options.store, options.allowedOrigin, options.authLimiter));
-  if (options.appointments?.book) app.use('/api/bookings',bookingRoutes(options.store,options.allowedOrigin,options.appointments.book));
+  if (options.appointments?.book) app.use('/api/bookings',bookingRoutes(options.store,options.allowedOrigin,options.appointments.book,options.appointments.cancel));
   if (options.appointments) app.use('/api/appointments', appointmentRoutes(options.store, options.allowedOrigin, options.appointments, options.availabilityLimiter));
   if (options.professionals) app.use('/api/professionals', professionalRoutes(options.store, options.allowedOrigin, options.professionals));
   if (options.invitations) {

@@ -17,6 +17,7 @@ const availabilityLimiter={async check(ip:string){seenIp=ip;if(rateMode==='error
 const appointments = {
   async availability(input:any) { recorded = input; return {timezone:"Europe/Madrid",slots:[]}; },
   async create(input: any) { recorded = input; return {id:'booking-id'}; },
+  async cancel(input: any) { recorded = input; return {id:input.appointmentId,status:'cancelled'}; },
   async mine(input: any) { recorded = input; return []; },
   async agenda(input: any) { recorded = input; if (input.professionalId === 'forbidden') throw new AppointmentError('forbidden','Forbidden'); return []; },
 };
@@ -76,6 +77,15 @@ test('availability rate limit is shared and uses socket IP, fails closed on stor
   assert.notEqual(seenIp,'192.0.2.5');assert.ok(seenIp);
   rateMode='error';response=await fetch(base+path+'/availability');assert.equal(response.status,503);
   rateMode='allow';
+});
+
+test('pilot cancel derives the customer from the session', async()=>{
+  const id='00000000-0000-4000-8000-000000000009';
+  assert.equal((await fetch(base+path+'/'+id+'/cancel',{method:'POST',headers:{'content-type':'application/json',origin}})).status,401);
+  const response=await fetch(base+path+'/'+id+'/cancel',{method:'POST',headers:{'content-type':'application/json',origin,cookie},body:JSON.stringify({actorId:'attacker'})});
+  assert.equal(response.status,200);
+  assert.equal(recorded?.actorId,user.id);
+  assert.equal(recorded?.appointmentId,id);
 });
 
 test('availability is unavailable if a shared limiter is not configured',async()=>{

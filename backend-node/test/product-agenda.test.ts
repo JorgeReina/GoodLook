@@ -45,7 +45,8 @@ function fixture(results: unknown[][]) {
     release: () => { events.push('release'); },
   };
   const pool = { execute, getConnection: async () => connection } as unknown as Pool;
-  return { store: new MysqlAgendaStore(pool), queries, events };
+  const now = () => Date.parse('2026-03-20T00:00:00.000Z');
+  return { store: new MysqlAgendaStore(pool, now), queries, events, now };
 }
 
 test('agenda projects public names and notes on a 167-hour local week', async () => {
@@ -92,8 +93,9 @@ test('customer history uses stored price, duration and a stable scoped cursor', 
   assert.ok(first.nextCursor);
   const next = await store.bookings(actorId, Date.parse(from), Date.parse(to), first.nextCursor);
   assert.equal(next.nextCursor, null);
-  assert.deepEqual(queries[0].params, [actorId, fromSql, toSql]);
-  assert.deepEqual(queries[1].params.slice(3), [customerBooking.startAt, customerBooking.startAt, first.items[99].id]);
+  assert.deepEqual(queries[0].params, [actorId, fromSql, toSql, '2026-03-20 00:00:00.000']);
+  assert.deepEqual(queries[1].params.slice(4), [customerBooking.startAt, customerBooking.startAt, first.items[99].id]);
+  assert.match(queries[0].sql, /a\.status <> 'completed'/);
   assert.match(queries[1].sql, /a\.customer_user_id = \?/);
   await assert.rejects(store.bookings(actorId, Date.parse(from), Date.parse(to), 'invalid'), { code: 'invalid_input' });
 });
@@ -134,4 +136,25 @@ test('private routes validate query and derive actor from session with no-store'
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
+});
+
+test('staff agenda derives completed after the interval ends and the customer listing hides it', async () => {
+  const now = () => Date.parse('2026-03-25T12:00:00.000Z');
+  const hours = [{ weekday: 3, startTime: '10:00:00', endTime: '12:00:00' }];
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const results: unknown[][] = [[{ timezone: 'Europe/Madrid' }], hours, [], [agendaBooking], [customerBooking]];
+  const execute = async (sql: string, params: unknown[]) => {
+    queries.push({ sql, params });
+    return [results.shift() ?? [], []];
+  };
+  const connection = {
+    execute, query: async () => {}, beginTransaction: async () => {}, commit: async () => {},
+    rollback: async () => {}, release: () => {},
+  };
+  const store = new MysqlAgendaStore({ execute, getConnection: async () => connection } as unknown as Pool, now);
+  const week = await store.week(actorId, businessId, professionalId, march);
+  assert.equal(week?.appointments[0].status, 'completed');
+  const history = await store.bookings(actorId, Date.parse(from), Date.parse(to));
+  assert.deepEqual(history.items, []);
+  assert.match(queries.find(q => q.sql.includes('customer_user_id'))!.sql, /a\.end_at > \?/);
 });
