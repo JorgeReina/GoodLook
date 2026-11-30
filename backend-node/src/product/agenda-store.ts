@@ -181,7 +181,7 @@ export class MysqlAgendaStore implements AgendaStore {
       JOIN professionals p ON p.business_id = a.business_id AND p.id = a.professional_id
       JOIN services s ON s.business_id = a.business_id AND s.id = a.service_id
       WHERE a.customer_user_id = ? AND a.start_at >= ? AND a.start_at < ?
-        AND a.status <> 'completed' AND (a.status <> 'booked' OR a.end_at > ?)
+        AND (a.status = 'cancelled' OR (a.status <> 'completed' AND a.end_at >= ?))
       ${after ? 'AND (a.start_at > ? OR (a.start_at = ? AND a.id > ?))' : ''}
       ORDER BY a.start_at,a.id LIMIT 101`, params);
     const items = rows.slice(0, 100).filter(row => customerSeesAppointment(row.status, row.endAt, now)).map(row => {

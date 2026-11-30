@@ -18,6 +18,13 @@ export interface AppointmentHandlers {
   availability?(input: AvailabilityQuery): Promise<unknown>;
 }
 function queryString(value: unknown): string { return typeof value === 'string' ? value : ''; }
+export function appointmentCancelHttpError(error: AppointmentError): { status: number; body: { code: string; message?: string } } {
+  if (error.code === 'invalid') return { status: 400, body: { code: 'invalid_input', message: error.message } };
+  if (error.code === 'not_found') return { status: 404, body: { code: 'not_found', message: error.message } };
+  if (error.code === 'not_cancellable') return { status: 409, body: { code: 'not_cancellable', message: error.message } };
+  if (error.code === 'forbidden') return { status: 403, body: { code: 'forbidden', message: error.message } };
+  return { status: 409, body: { code: error.code, message: error.message } };
+}
 export function appointmentRoutes(store: AuthStore, allowedOrigin: string, handlers: AppointmentHandlers, availabilityLimiter?: AvailabilityLimiter): Router {
   const router = Router();
   router.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
@@ -37,13 +44,17 @@ export function appointmentRoutes(store: AuthStore, allowedOrigin: string, handl
   });
   router.post('/:id/cancel', async (req, res, next) => {
     try {
-      if (req.headers.origin !== allowedOrigin) { res.status(403).json({error:'Forbidden origin'}); return; }
+      if (req.headers.origin !== allowedOrigin) { res.status(403).json({code:'forbidden', message:'Forbidden origin'}); return; }
       const user = await sessionUser(req, store);
-      if (!user) { res.status(401).json({error:'Unauthorized'}); return; }
-      if (!handlers.cancel) { res.status(503).json({error:'Unavailable'}); return; }
+      if (!user) { res.status(401).json({code:'unauthenticated'}); return; }
+      if (!handlers.cancel) { res.status(503).json({code:'unavailable'}); return; }
       const result = await handlers.cancel({actorId:user.id, appointmentId:queryString(req.params.id)});
       res.json(result);
-    } catch (error) { next(error); }
+    } catch (error) {
+      if (!(error instanceof AppointmentError)) { next(error); return; }
+      const mapped = appointmentCancelHttpError(error);
+      res.status(mapped.status).json(mapped.body);
+    }
   });
   router.post('/', async (req, res, next) => {
     try {
@@ -74,7 +85,7 @@ export function appointmentRoutes(store: AuthStore, allowedOrigin: string, handl
   });
   router.use((error: unknown, _req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
     if (!(error instanceof AppointmentError)) { next(error); return; }
-    const status = {invalid:400, unavailable:422, conflict:409, forbidden:403, offer_changed:409, slot_unavailable:409,idempotency_conflict:409}[error.code];
+    const status = {invalid:400, unavailable:422, conflict:409, forbidden:403, offer_changed:409, slot_unavailable:409,idempotency_conflict:409,not_found:404,not_cancellable:409}[error.code];
     res.status(status).json({error:error.code});
   });
   return router;

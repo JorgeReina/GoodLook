@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.js';
-import { cancelAppointment, createBooking, type AppointmentPool, type SqlConnection } from '../src/appointments/service.js';
+import { AppointmentError, cancelAppointment, createBooking, type AppointmentPool, type SqlConnection } from '../src/appointments/service.js';
 import type { AuthStore, User } from '../src/auth/store.js';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -51,6 +51,8 @@ const appointments = {
     return createBooking(pool(latest.db), input, { now: clock, createId: () => uuid(5) });
   },
   async cancel(input: Parameters<typeof cancelAppointment>[1]) {
+    if (input.appointmentId === uuid(404)) throw new AppointmentError('not_found', 'Appointment not found');
+    if (input.appointmentId === uuid(409)) throw new AppointmentError('not_cancellable', 'Appointment is not cancellable');
     latest.db = new Connection();
     const row = {
       id: input.appointmentId, business_id: uuid(1), professional_id: uuid(2), service_id: uuid(4),
@@ -129,4 +131,14 @@ test('booking API cancels the session customer appointment and ignores actorId i
   const appointment = await response.json() as { status: string; customerUserId: string };
   assert.equal(appointment.status, 'cancelled');
   assert.equal(appointment.customerUserId, user.id);
+});
+
+test('booking cancel returns not_found and not_cancellable as {code, message}', async () => {
+  const headers = { 'content-type': 'application/json', origin, cookie };
+  const missing = await fetch(base + '/api/bookings/' + uuid(404) + '/cancel', { method: 'POST', headers });
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { code: 'not_found', message: 'Appointment not found' });
+  const blocked = await fetch(base + '/api/bookings/' + uuid(409) + '/cancel', { method: 'POST', headers });
+  assert.equal(blocked.status, 409);
+  assert.deepEqual(await blocked.json(), { code: 'not_cancellable', message: 'Appointment is not cancellable' });
 });

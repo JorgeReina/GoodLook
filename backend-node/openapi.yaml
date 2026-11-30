@@ -643,7 +643,10 @@ paths:
       tags: [citas-piloto]
       operationId: postApiAppointmentsIdCancel
       summary: Cancelar una cita del piloto
-      description: Solo el cliente de la cita. El hueco queda libre.
+      description: |
+        Solo el cliente de la sesión. 200 con la cita `cancelled`.
+        Errores `{ code, message? }`. No hay tope de citas, ni horizonte
+        extra, ni rate limit propio de esta ruta.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/Origin' }
@@ -658,10 +661,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Appointment' }
-        '400': { $ref: '#/components/responses/AppointmentError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
-        '403': { $ref: '#/components/responses/ForbiddenOrigin' }
-        '409': { $ref: '#/components/responses/AppointmentError' }
+        '400': { $ref: '#/components/responses/CancelError' }
+        '401': { $ref: '#/components/responses/CancelUnauthenticated' }
+        '403': { $ref: '#/components/responses/CancelForbidden' }
+        '404': { $ref: '#/components/responses/CancelNotFound' }
+        '409': { $ref: '#/components/responses/CancelNotCancellable' }
   /api/appointments:
     post:
       tags: [citas-piloto]
@@ -694,7 +698,7 @@ paths:
       summary: Citas del cliente autenticado
       description: |
         Intervalo máximo de 31 días. Como máximo 100 citas, por `start_at`.
-        Omite las citas `completed` y las `booked` cuyo `endAt` ya pasó.
+        Omite en servidor las `completed` (`endAt` < ahora y no cancelada).
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/From' }
@@ -716,9 +720,9 @@ paths:
       operationId: getApiAppointmentsAgenda
       summary: Agenda del piloto
       description: |
-        Owner, admin o el profesional del perfil. La respuesta usa los nombres
-        de columna de la consulta SQL, no camelCase. Unificarlos exigiría
-        cambiar código.
+        Owner, admin o el profesional del perfil. Incluye citas `completed`
+        con `status: completed`. No hay filtro `?status=`. La respuesta usa
+        los nombres de columna SQL, no camelCase.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/BusinessIdQuery' }
@@ -746,8 +750,10 @@ paths:
       operationId: postApiBookingsIdCancel
       summary: Cancelar una cita de producto
       description: |
-        Solo el cliente de la cita. El hueco queda libre. Una cita ya
-        cancelada responde 200. No hay tope de citas activas por cliente.
+        Misma semántica que `POST /api/appointments/{id}/cancel`.
+        200 con la cita. Errores `{ code, message? }`. Sin tope de citas.
+        Origen distinto: 403 `{ code: forbidden }` (sin message), como el
+        resto de escrituras de producto.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/Origin' }
@@ -762,26 +768,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Appointment' }
-        '400': { $ref: '#/components/responses/CodeInvalid' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403':
-          description: Origen distinto o la cita no es del cliente.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [code]
-                properties:
-                  code: { type: string, enum: [forbidden] }
-        '409':
-          description: La cita ya no se puede cancelar.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [code]
-                properties:
-                  code: { type: string, enum: [conflict] }
+        '400': { $ref: '#/components/responses/CancelError' }
+        '401': { $ref: '#/components/responses/CancelUnauthenticated' }
+        '403': { $ref: '#/components/responses/CodeForbidden' }
+        '404': { $ref: '#/components/responses/CancelNotFound' }
+        '409': { $ref: '#/components/responses/CancelNotCancellable' }
   /api/bookings:
     post:
       tags: [reservas]
@@ -855,10 +846,11 @@ paths:
       operationId: getApiMeBookings
       summary: Citas de producto del cliente
       description: |
-        Ventana máxima de 31 días. `cursor` es opaco y solo vale dentro de esa ventana.
-        Omite las citas `completed` y las `booked` cuyo `endAt` ya pasó. El negocio
-        sigue viéndolas en `/api/agenda` como `completed`. No hay tope de citas
-        activas por cliente.
+        Ventana máxima de 31 días (400 `invalid_input` si se excede). `cursor`
+        es opaco y solo vale dentro de esa ventana. El servidor excluye las
+        `completed` (`endAt` < ahora y no cancelada) en SQL, de modo que cada
+        página de hasta 100 sigue siendo de citas visibles. No hay tope de
+        citas activas ni error de tope. Sin filtro `?status=`.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/From' }
@@ -882,7 +874,9 @@ paths:
       tags: [producto]
       operationId: getApiAgenda
       summary: Semana de agenda de un profesional
-      description: '`weekStart` es un lunes en `YYYY-MM-DD`. Sin acceso al perfil responde 403.'
+      description: |
+        `weekStart` es un lunes en `YYYY-MM-DD`. Sin acceso al perfil responde 403.
+        Incluye citas `completed` con `status: completed`. No hay filtro `?status=`.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/BusinessIdQuery' }
@@ -1446,6 +1440,31 @@ components:
             required: [code]
             properties:
               code: { type: string, enum: [unauthenticated] }
+    CancelError:
+      description: 'Identificador de cita no válido. `{ code, message? }`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+    CancelUnauthenticated:
+      description: 'Sin sesión. `{ code: unauthenticated }`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+    CancelForbidden:
+      description: 'Origen distinto de `APP_ORIGIN`. `{ code: forbidden, message? }`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+    CancelNotFound:
+      description: 'La cita no existe o no es del cliente. `{ code: not_found, message? }`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+    CancelNotCancellable:
+      description: 'Ya pasó o ya estaba cancelada. `{ code: not_cancellable, message? }`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CancelErrorBody' }
     ForbiddenOrigin:
       description: El origen no coincide con `APP_ORIGIN`.
       content:
@@ -1699,7 +1718,7 @@ components:
         endAt: { $ref: '#/components/schemas/UtcTimestamp' }
         priceCents: { type: integer }
         currency: { type: string }
-        status: { type: string }
+        status: { $ref: '#/components/schemas/AppointmentStatus' }
     CustomerAppointment:
       type: object
       required: [id, businessId, professionalId, serviceId, startAt, endAt, status, priceCents, currency]
@@ -1710,7 +1729,7 @@ components:
         serviceId: { $ref: '#/components/schemas/Uuid' }
         startAt: { $ref: '#/components/schemas/UtcTimestamp' }
         endAt: { $ref: '#/components/schemas/UtcTimestamp' }
-        status: { type: string }
+        status: { $ref: '#/components/schemas/AppointmentStatus' }
         priceCents: { type: integer }
         currency: { type: string }
     PilotAgendaRow:
@@ -1723,8 +1742,22 @@ components:
         customer_user_id: { $ref: '#/components/schemas/Uuid' }
         start_at: { type: string }
         end_at: { type: string }
-        status: { type: string }
+        status: { $ref: '#/components/schemas/AppointmentStatus' }
         notes: { type: string, nullable: true }
+    AppointmentStatus:
+      type: string
+      enum: [booked, completed, cancelled, no_show]
+      description: |
+        `completed` se deriva al leer cuando `endAt` < ahora y la cita no
+        está cancelada. No se persiste con una tarea programada.
+    CancelErrorBody:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [invalid_input, unauthenticated, forbidden, not_found, not_cancellable, unavailable]
+        message: { type: string }
     BookingConflict:
       type: object
       required: [code]
@@ -1754,7 +1787,7 @@ components:
         professionalName: { type: string }
         serviceId: { $ref: '#/components/schemas/Uuid' }
         serviceName: { type: string }
-        status: { type: string }
+        status: { $ref: '#/components/schemas/AppointmentStatus' }
         priceCents: { type: integer }
         currency: { type: string }
         startAt: { $ref: '#/components/schemas/UtcTimestamp' }
@@ -1778,7 +1811,7 @@ components:
         serviceId: { $ref: '#/components/schemas/Uuid' }
         serviceName: { type: string }
         customerName: { type: string }
-        status: { type: string }
+        status: { $ref: '#/components/schemas/AppointmentStatus' }
         notes: { type: string, nullable: true }
     AgendaWeek:
       type: object

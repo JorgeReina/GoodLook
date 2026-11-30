@@ -17,7 +17,12 @@ const availabilityLimiter={async check(ip:string){seenIp=ip;if(rateMode==='error
 const appointments = {
   async availability(input:any) { recorded = input; return {timezone:"Europe/Madrid",slots:[]}; },
   async create(input: any) { recorded = input; return {id:'booking-id'}; },
-  async cancel(input: any) { recorded = input; return {id:input.appointmentId,status:'cancelled'}; },
+  async cancel(input: any) {
+    recorded = input;
+    if (input.appointmentId === '00000000-0000-4000-8000-000000000404') throw new AppointmentError('not_found', 'Appointment not found');
+    if (input.appointmentId === '00000000-0000-4000-8000-000000000409') throw new AppointmentError('not_cancellable', 'Appointment is not cancellable');
+    return {id:input.appointmentId,status:'cancelled'};
+  },
   async mine(input: any) { recorded = input; return []; },
   async agenda(input: any) { recorded = input; if (input.professionalId === 'forbidden') throw new AppointmentError('forbidden','Forbidden'); return []; },
 };
@@ -81,11 +86,23 @@ test('availability rate limit is shared and uses socket IP, fails closed on stor
 
 test('pilot cancel derives the customer from the session', async()=>{
   const id='00000000-0000-4000-8000-000000000009';
-  assert.equal((await fetch(base+path+'/'+id+'/cancel',{method:'POST',headers:{'content-type':'application/json',origin}})).status,401);
+  const unauthorized=await fetch(base+path+'/'+id+'/cancel',{method:'POST',headers:{'content-type':'application/json',origin}});
+  assert.equal(unauthorized.status,401);
+  assert.deepEqual(await unauthorized.json(),{code:'unauthenticated'});
   const response=await fetch(base+path+'/'+id+'/cancel',{method:'POST',headers:{'content-type':'application/json',origin,cookie},body:JSON.stringify({actorId:'attacker'})});
   assert.equal(response.status,200);
   assert.equal(recorded?.actorId,user.id);
   assert.equal(recorded?.appointmentId,id);
+});
+
+test('pilot cancel returns not_found and not_cancellable with code and message', async()=>{
+  const headers={'content-type':'application/json',origin,cookie};
+  const missing=await fetch(base+path+'/00000000-0000-4000-8000-000000000404/cancel',{method:'POST',headers});
+  assert.equal(missing.status,404);
+  assert.deepEqual(await missing.json(),{code:'not_found',message:'Appointment not found'});
+  const blocked=await fetch(base+path+'/00000000-0000-4000-8000-000000000409/cancel',{method:'POST',headers});
+  assert.equal(blocked.status,409);
+  assert.deepEqual(await blocked.json(),{code:'not_cancellable',message:'Appointment is not cancellable'});
 });
 
 test('availability is unavailable if a shared limiter is not configured',async()=>{

@@ -95,7 +95,7 @@ test('customer history uses stored price, duration and a stable scoped cursor', 
   assert.equal(next.nextCursor, null);
   assert.deepEqual(queries[0].params, [actorId, fromSql, toSql, '2026-03-20 00:00:00.000']);
   assert.deepEqual(queries[1].params.slice(4), [customerBooking.startAt, customerBooking.startAt, first.items[99].id]);
-  assert.match(queries[0].sql, /a\.status <> 'completed'/);
+  assert.match(queries[0].sql, /a\.status = 'cancelled' OR \(a\.status <> 'completed' AND a\.end_at >= \?\)/);
   assert.match(queries[1].sql, /a\.customer_user_id = \?/);
   await assert.rejects(store.bookings(actorId, Date.parse(from), Date.parse(to), 'invalid'), { code: 'invalid_input' });
 });
@@ -138,6 +138,27 @@ test('private routes validate query and derive actor from session with no-store'
   }
 });
 
+test('customer history pagination skips completed rows in SQL so pages stay full', async () => {
+  const now = () => Date.parse('2026-03-25T12:00:00.000Z');
+  const visible = Array.from({ length: 101 }, (_, i) => ({
+    ...customerBooking,
+    id: '00000000-0000-4000-8000-' + String(i + 10).padStart(12, '0'),
+    startAt: '2026-03-26 11:00:00.000',
+    endAt: '2026-03-26 11:45:00.000',
+  }));
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const execute = async (sql: string, params: unknown[]) => {
+    queries.push({ sql, params });
+    return [visible, []];
+  };
+  const store = new MysqlAgendaStore({ execute, getConnection: async () => ({}) } as unknown as import('mysql2/promise').Pool, now);
+  const first = await store.bookings(actorId, Date.parse(from), Date.parse(to));
+  assert.equal(first.items.length, 100);
+  assert.ok(first.nextCursor);
+  assert.equal(first.items.every(item => item.status === 'booked'), true);
+  assert.match(queries[0].sql, /a\.status = 'cancelled' OR \(a\.status <> 'completed' AND a\.end_at >= \?\)/);
+});
+
 test('staff agenda derives completed after the interval ends and the customer listing hides it', async () => {
   const now = () => Date.parse('2026-03-25T12:00:00.000Z');
   const hours = [{ weekday: 3, startTime: '10:00:00', endTime: '12:00:00' }];
@@ -156,5 +177,5 @@ test('staff agenda derives completed after the interval ends and the customer li
   assert.equal(week?.appointments[0].status, 'completed');
   const history = await store.bookings(actorId, Date.parse(from), Date.parse(to));
   assert.deepEqual(history.items, []);
-  assert.match(queries.find(q => q.sql.includes('customer_user_id'))!.sql, /a\.end_at > \?/);
+  assert.match(queries.find(q => q.sql.includes('a.customer_user_id = ?'))!.sql, /a\.end_at >= \?/);
 });

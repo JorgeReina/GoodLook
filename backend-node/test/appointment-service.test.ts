@@ -20,7 +20,7 @@ class Connection implements SqlConnection {
     if (sql.includes('FROM appointments') && sql.includes('FOR UPDATE')) return [[...(this.conflict ? [{ id: id(8) }] : [])], []];
     if (sql.includes('FROM memberships')) return [[...(this.membership ? [{ role: this.membership }] : [])], []];
     if (sql.includes('FROM professionals') && !sql.includes('FOR UPDATE')) return [[{ user_id: this.professionalUserId }], []];
-    if (sql.includes('FROM appointments')) return [[{ id: id(8) }], []];
+    if (sql.includes('FROM appointments')) return [[{ id: id(8), status: 'booked', end_at: '2030-01-07 10:30:00.000' }], []];
     return [{ affectedRows: 1 }, []];
   }
 }
@@ -144,7 +144,7 @@ test('customer appointment list scopes query to authenticated actor, interval an
   const result = await listCustomerAppointments(pool(db), {actorId:id(3),from,to}, {now: clock});
   const call=db.calls.find(c=>c.sql.includes('FROM appointments'))!;
   assert.match(call.sql,/customer_user_id\s*=\s*\?/i);
-  assert.match(call.sql,/status <> 'completed'/);
+  assert.match(call.sql,/status = 'cancelled' OR \(status <> 'completed' AND end_at >= \?\)/);
   assert.match(call.sql,/LIMIT\s+100/i);
   assert.deepEqual(call.params,[id(3),'2030-01-01 00:00:00.000','2030-02-01 00:00:00.000','2030-01-01 00:00:00.000']);
   assert.equal(result[0].startAt,'2030-01-07T10:00:00.000Z');
@@ -212,8 +212,22 @@ test('cancelling a completed or foreign appointment does not update the row', as
     if (sql.includes('FROM appointments')) return [[pastRow], []];
     return query(sql, params);
   };
-  await assert.rejects(cancelAppointment(pool(past), {actorId:id(3), appointmentId:id(8)}, {now: () => Date.parse('2030-01-07T11:00:00.000Z')}), /conflict/i);
+  await assert.rejects(
+    cancelAppointment(pool(past), {actorId:id(3), appointmentId:id(8)}, {now: () => Date.parse('2030-01-07T11:00:00.000Z')}),
+    (error: unknown) => error instanceof AppointmentError && error.code === 'not_cancellable',
+  );
   assert.equal(past.calls.some(c => c.sql.includes('UPDATE appointments')), false);
+  const already = new Connection();
+  const cancelledRow = {...pastRow, status: 'cancelled'};
+  already.query = async (sql, params = []) => {
+    already.calls.push({sql, params});
+    if (sql.includes('FROM appointments')) return [[cancelledRow], []];
+    return [{affectedRows: 1}, []];
+  };
+  await assert.rejects(
+    cancelAppointment(pool(already), {actorId:id(3), appointmentId:id(8)}, {now: clock}),
+    (error: unknown) => error instanceof AppointmentError && error.code === 'not_cancellable',
+  );
   const missing = new Connection();
   const original = missing.query.bind(missing);
   missing.query = async (sql, params) => {
@@ -223,7 +237,10 @@ test('cancelling a completed or foreign appointment does not update the row', as
     }
     return original(sql, params);
   };
-  await assert.rejects(cancelAppointment(pool(missing), {actorId:id(3), appointmentId:id(8)}, {now: clock}), /forbidden/i);
+  await assert.rejects(
+    cancelAppointment(pool(missing), {actorId:id(3), appointmentId:id(8)}, {now: clock}),
+    (error: unknown) => error instanceof AppointmentError && error.code === 'not_found',
+  );
   assert.equal(missing.calls.some(c => c.sql.includes('UPDATE appointments')), false);
 });
 

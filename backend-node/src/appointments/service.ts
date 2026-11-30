@@ -13,7 +13,7 @@ export interface SqlConnection {
 export interface AppointmentPool { getConnection(): Promise<SqlConnection>; }
 
 export class AppointmentError extends Error {
-  constructor(public readonly code: 'invalid' | 'unavailable' | 'conflict' | 'forbidden' | 'offer_changed' | 'idempotency_conflict' | 'slot_unavailable', message: string, public readonly quote?: Quote) { super(message); }
+  constructor(public readonly code: 'invalid' | 'unavailable' | 'conflict' | 'forbidden' | 'offer_changed' | 'idempotency_conflict' | 'slot_unavailable' | 'not_found' | 'not_cancellable', message: string, public readonly quote?: Quote) { super(message); }
 }
 
 interface CreateInput {
@@ -198,15 +198,14 @@ export async function cancelAppointment(pool: AppointmentPool, input: CancelInpu
           'SELECT id,business_id,professional_id,service_id,start_at,end_at,price_cents,currency,status FROM appointments WHERE id=? AND customer_user_id=?',
           [input.appointmentId, input.actorId],
         ));
-        if (!existing) throw new AppointmentError('forbidden', 'Forbidden');
+        if (!existing) throw new AppointmentError('not_found', 'Appointment not found');
         const presented = (row: CustomerAppointmentRow, status: string) => ({
           id: row.id, businessId: row.business_id, professionalId: row.professional_id, serviceId: row.service_id,
           customerUserId: input.actorId, startAt: utcFromDatabase(row.start_at), endAt: utcFromDatabase(row.end_at),
           priceCents: row.price_cents, currency: row.currency, status,
         });
         const current = effectiveAppointmentStatus(existing.status, existing.end_at, now);
-        if (current === 'cancelled') return presented(existing, 'cancelled');
-        if (current !== 'booked') throw new AppointmentError('conflict', 'Appointment conflict');
+        if (current !== 'booked') throw new AppointmentError('not_cancellable', 'Appointment is not cancellable');
         await lockBusiness(c, existing.business_id);
         const [candidate] = rows<{ user_id: string | null }>(await c.query('SELECT user_id FROM professionals WHERE business_id=? AND id=?', [existing.business_id, existing.professional_id]));
         if (candidate?.user_id) await lockProfessionalUsers(c, [candidate.user_id]);
@@ -215,10 +214,9 @@ export async function cancelAppointment(pool: AppointmentPool, input: CancelInpu
           'SELECT id,business_id,professional_id,service_id,start_at,end_at,price_cents,currency,status FROM appointments WHERE id=? AND customer_user_id=? FOR UPDATE',
           [input.appointmentId, input.actorId],
         ));
-        if (!locked) throw new AppointmentError('forbidden', 'Forbidden');
+        if (!locked) throw new AppointmentError('not_found', 'Appointment not found');
         const lockedStatus = effectiveAppointmentStatus(locked.status, locked.end_at, now);
-        if (lockedStatus === 'cancelled') return presented(locked, 'cancelled');
-        if (lockedStatus !== 'booked') throw new AppointmentError('conflict', 'Appointment conflict');
+        if (lockedStatus !== 'booked') throw new AppointmentError('not_cancellable', 'Appointment is not cancellable');
         await c.query("UPDATE appointments SET status='cancelled' WHERE id=? AND customer_user_id=? AND status='booked'", [input.appointmentId, input.actorId]);
         return presented(locked, 'cancelled');
       }, true);
@@ -249,7 +247,7 @@ export async function listCustomerAppointments(pool: AppointmentPool, input: Cus
     const appointments = rows<CustomerAppointmentRow>(await c.query(
       `SELECT id, business_id, professional_id, service_id, start_at, end_at, status, price_cents, currency FROM appointments
         WHERE customer_user_id = ? AND start_at >= ? AND start_at < ?
-          AND status <> 'completed' AND (status <> 'booked' OR end_at > ?)
+          AND (status = 'cancelled' OR (status <> 'completed' AND end_at >= ?))
         ORDER BY start_at, id LIMIT 100`,
       [input.actorId, dbTime(from), dbTime(to), dbTime(now)],
     ));

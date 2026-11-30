@@ -2,15 +2,16 @@
 export const OCCUPYING_STATUSES = "('booked','completed','no_show')" as const;
 
 export function appointmentInstantMs(value: Date | string): number {
-  const date = value instanceof Date ? value : new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z');
+  const date = value instanceof Date ? value : new Date(String(value).includes('T') ? String(value) : String(value).replace(' ', 'T') + 'Z');
   const ms = date.valueOf();
   if (!Number.isFinite(ms)) throw new Error('Invalid appointment time');
   return ms;
 }
 
-/** A booked interval that has already ended is completed when read. */
+/** Derived on read: end < now and not cancelled → completed. */
 export function effectiveAppointmentStatus(status: string, endAt: Date | string, now: number): string {
-  if (status === 'booked' && appointmentInstantMs(endAt) <= now) return 'completed';
+  if (status === 'cancelled') return 'cancelled';
+  if (appointmentInstantMs(endAt) < now) return 'completed';
   return status;
 }
 

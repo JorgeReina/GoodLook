@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { sessionUser } from '../auth/routes.js';
 import type { AuthStore } from '../auth/store.js';
-import type { AppointmentHandlers } from './routes.js';
+import { appointmentCancelHttpError, type AppointmentHandlers } from './routes.js';
 import { AppointmentError } from './service.js';
 
 export function bookingRoutes(store:AuthStore, origin:string, book:NonNullable<AppointmentHandlers['book']>, cancel?:AppointmentHandlers['cancel']) {
@@ -17,9 +17,8 @@ export function bookingRoutes(store:AuthStore, origin:string, book:NonNullable<A
       res.json(await cancel({actorId:user.id,appointmentId}));
     } catch(error) {
       if(!(error instanceof AppointmentError)) {next(error);return;}
-      if (error.code === 'invalid') { res.status(400).json({ code: 'invalid_input' }); return; }
-      if (error.code === 'forbidden') { res.status(403).json({ code: 'forbidden' }); return; }
-      res.status(409).json({code:error.code});
+      const mapped = appointmentCancelHttpError(error);
+      res.status(mapped.status).json(mapped.body);
     }
   });
   router.post('/',async(req,res,next)=>{

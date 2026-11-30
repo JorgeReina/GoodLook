@@ -166,7 +166,7 @@ Hay dos familias conviviendo. El piloto sigue usando el catálogo y las citas de
 | `GET /api/catalog/businesses/:id/professionals?serviceId=` | No | Profesionales vinculados, con membresía, asignación y horario, para ese servicio. |
 | `GET /api/me/memberships` | Sí | Pertenencias activas de la sesión. |
 | `GET /api/me/bookings` | Sí | Citas del cliente entre `from` y `to`. Omite las completadas. |
-| `POST /api/bookings/:id/cancel` | Sí | Cancela la cita del cliente de la sesión. `200`. |
+| `POST /api/bookings/:id/cancel` | Sí | Cancela la cita del cliente. `200`, `404 not_found`, `409 not_cancellable`. |
 | `GET /api/agenda` | Sí | Semana de un profesional: horario, cierres y citas. |
 | `POST /api/manage/businesses` | Sí | Alta de negocio con ficha (`name`, `timezone`, `sector`, `address`). Queda privado. |
 | `GET /api/manage/businesses/:id` | Sí | Ficha, servicios y equipo del negocio. |
@@ -228,9 +228,9 @@ Las dos rutas abren una transacción `READ COMMITTED` y, si el motor informa un 
 6. Rechazar si un cierre del perfil solapa el intervalo. Rechazar si ya hay una cita `booked`, `completed` o `no_show` que solape, en ese perfil o en otro perfil de la misma cuenta profesional. El solape es semiabierto: hay conflicto cuando `start_at < fin` y `end_at > inicio`. Dos citas pueden quedar pegadas. Una cita cancelada deja el intervalo libre.
 7. Insertar la cita con estado `booked`, el precio y la moneda del servicio, y el intervalo calculado. En producto, guardar el identificador de la cita en la misma transacción que la clave. No se cuenta ni se limita el número de citas activas del cliente.
 
-La cancelación del cliente abre la misma transacción `READ COMMITTED`, bloquea negocio, cuenta y perfil, relée la cita `FOR UPDATE` y pasa `booked` a `cancelled` si el intervalo aún no ha terminado. Si ya está cancelada, responde 200. Si el intervalo ya pasó, se trata como `completed` y responde 409.
+La cancelación del cliente abre la misma transacción `READ COMMITTED`, bloquea negocio, cuenta y perfil, relée la cita `FOR UPDATE` y pasa `booked` a `cancelled` si `endAt >= ahora`. Responde 200 con la cita. `404 { code: "not_found", message? }` si no existe o no es del cliente. `409 { code: "not_cancellable", message? }` si ya pasó o ya estaba cancelada. Un id inválido es `400 { code: "invalid_input", message? }`. Origen distinto en producto: `403 { code: "forbidden" }`. Sin sesión: `401 { code: "unauthenticated" }`. No hay tope de citas ni error de tope.
 
-Al leer, una fila `booked` con `end_at` menor o igual que ahora se presenta como `completed`. El cliente no la ve en sus listados. La agenda de negocio, profesional y administrador sí.
+Al leer, si `endAt` < ahora y la cita no está cancelada, `status` es `completed`. El `GET /api/me/bookings` las excluye en SQL y el cursor pagina solo filas visibles. La agenda de negocio y peluquero las devuelve con `status: completed`. No hay `?status=`.
 
 El piloto responde `201` con la cita. Un solape o una oferta ilocalizable usa `{ "error": "conflict" }` o `{ "error": "unavailable" }`. El producto traduce esos dos resultados a `409` `{ "code": "slot_unavailable" }`. Una reserva nueva de producto responde `201`; el reintento idéntico responde `200`.
 
