@@ -36,24 +36,41 @@ describe('Agenda semanal', () => {
     };
   }
 
-  it('muestra una etiqueta accesible Completada y no oculta esas citas', () => {
+  function flushWeek(appointments: ReturnType<typeof appointment>[]) {
     const request = http.expectOne(item => item.url === '/api/agenda');
     expect(request.request.params.get('status')).toBeNull();
     expect(request.request.params.get('weekStart')).toBe(mondayStart());
+    expect(request.request.params.keys()).toEqual(['businessId', 'professionalId', 'weekStart']);
     request.flush({
       timezone: 'UTC', from: mondayStart() + 'T00:00:00.000Z', to: mondayStart() + 'T00:00:00.000Z',
-      hours: [], closures: [],
-      appointments: [appointment('past', 'completed'), appointment('open', 'booked')],
+      hours: [], closures: [], appointments,
     });
     fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
 
-    const root = fixture.nativeElement as HTMLElement;
+  it('pide GET /api/agenda y muestra etiquetas accesibles de los cuatro estados', () => {
+    const root = flushWeek([
+      appointment('open', 'booked'),
+      appointment('past', 'completed'),
+      appointment('off', 'cancelled'),
+      appointment('miss', 'no_show'),
+    ]);
+    expect(root.querySelector('.gl-appointment[data-status="booked"]')?.textContent).toContain('Confirmada');
     const completed = root.querySelector('.gl-appointment[data-status="completed"]')!;
-    const booked = root.querySelector('.gl-appointment[data-status="booked"]')!;
     expect(completed.textContent).toContain('Completada');
     expect(completed.querySelector('.gl-visually-hidden')?.textContent).toContain('Estado de la cita');
-    expect(completed.querySelector('.gl-appointment-status')?.getAttribute('data-status')).toBe('completed');
-    expect(booked.textContent).toContain('Confirmada');
-    expect(booked.textContent).not.toContain('Completada');
+    expect(root.querySelector('.gl-appointment[data-status="cancelled"]')?.textContent).toContain('Cancelada');
+    const noShow = root.querySelector('.gl-appointment[data-status="no_show"]')!;
+    expect(noShow.textContent).toContain('No presentado');
+    expect(noShow.querySelector('.gl-visually-hidden')?.textContent).toContain('Estado de la cita');
+    expect(root.querySelectorAll('.gl-appointment').length).toBe(4);
+  });
+
+  it('muestra Estado desconocido si llega un valor fuera del enum', () => {
+    const root = flushWeek([appointment('odd', 'pending')]);
+    const article = root.querySelector('.gl-appointment[data-status="pending"]')!;
+    expect(article.textContent).toContain('Estado desconocido');
+    expect(article.textContent).not.toContain('pending');
   });
 });

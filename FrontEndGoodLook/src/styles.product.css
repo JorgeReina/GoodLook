@@ -87,5 +87,7 @@ a { color: inherit; }
 .gl-week-grid { grid-template-columns: repeat(7, minmax(10rem, 1fr)); overflow-x: auto; padding: .2rem; }
 .gl-appointment { border-inline-start: .2rem solid var(--gl-accent); padding-inline-start: .65rem; margin-block: .8rem; }
 .gl-appointment[data-status="completed"] { border-inline-start-color: var(--gl-green); }
+.gl-appointment[data-status="cancelled"] { border-inline-start-color: var(--gl-error); }
+.gl-appointment[data-status="no_show"] { border-inline-start-color: #5c4a32; }
 .gl-main > gl-status { display: block; margin-block-end: 1rem; }
 [matButton] { min-height: 2.75rem; }

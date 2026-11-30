@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import type { Subscription } from 'rxjs';
 import { StatusMessage } from '../shared/status-message';
-import { CUSTOMER_APPOINTMENT_STATUS_LABELS, appointmentStatusLabel } from '../api/appointment-status';
+import { appointmentStatusLabel } from '../api/appointment-status';
 import { type CustomerAppointment, CustomerApi } from './customer-api';
 import { price, slotDate, timeWindow } from './customer-display';
 
@@ -67,8 +67,7 @@ export class MyBookingsPage {
   protected readonly failed = signal(false);
   protected readonly price = price;
   protected readonly slotDate = slotDate;
-  protected readonly statusLabel = (status: string) =>
-    appointmentStatusLabel(status, CUSTOMER_APPOINTMENT_STATUS_LABELS, 'Estado desconocido');
+  protected readonly statusLabel = appointmentStatusLabel;
 
   constructor() {
     this.load();
