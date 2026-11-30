@@ -7,6 +7,7 @@ import {
   parseProductionDatabase,
   readPreviewDatabase,
   readProductionDatabase,
+  resolveDataRole,
 } from '../db/production-identity.mjs';
 
 const remote = { APP_ORIGIN: 'https://preview.example.test', MYSQL_TLS: 'true' };
@@ -100,6 +101,29 @@ test('production identity opens only for an explicit production role or a local 
   assert.throws(() => loadConfig({
     ...remote, VERCEL_ENV: 'preview', GOODLOOK_ALLOW_PRODUCTION_DATABASE: 'YES', DATABASE_URL: productionUrl,
   }), /Preview cannot use the production database identity/);
+});
+
+test('VERCEL production with GOODLOOK_DATA_ENV preview is the preview role', () => {
+  const vercelProductionPreview = { VERCEL: '1', VERCEL_ENV: 'production', GOODLOOK_DATA_ENV: 'preview' };
+  assert.equal(resolveDataRole(vercelProductionPreview), 'preview');
+  assert.equal(assertDatabaseIsolation(vercelProductionPreview, previewIdentity, production, preview), 'preview');
+  assert.throws(
+    () => assertDatabaseIsolation(vercelProductionPreview, connection, production, preview),
+    /production database identity/,
+  );
+  assert.throws(
+    () => loadConfig({ ...remote, ...vercelProductionPreview, DATABASE_URL: productionUrl }),
+    /production database identity/,
+  );
+  assert.equal(loadConfig({ ...remote, ...vercelProductionPreview, DATABASE_URL: previewUrl }).dataRole, 'preview');
+  assert.throws(
+    () => resolveDataRole({ VERCEL_ENV: 'preview', GOODLOOK_DATA_ENV: 'production' }),
+    /conflicts with VERCEL_ENV/,
+  );
+  assert.throws(
+    () => loadConfig({ ...remote, VERCEL: '1', VERCEL_ENV: 'preview', GOODLOOK_DATA_ENV: 'production', DATABASE_URL: productionUrl }),
+    /conflicts with VERCEL_ENV/,
+  );
 });
 
 test('a missing identity fails closed for preview and other remote roles', () => {
