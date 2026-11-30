@@ -159,6 +159,7 @@ export async function verifyBookingIntegrity(pool: Pool, first: Fixture, busines
   assert.equal((await publicAvailability(pool,pilotRange)).slots.length,0);
   await assert.rejects(createAppointment(pool,pilot),code('conflict'));
 
+  await pool.execute('UPDATE businesses SET is_public=TRUE WHERE id=?',[business]);
   const freed = plus(first.startAt, 540);
   const held = await createBooking(pool, quoted({...second, startAt: freed, quote: freshQuote}));
   await cancelAppointment(pool, { actorId: second.actorId, appointmentId: held.appointment.id });
