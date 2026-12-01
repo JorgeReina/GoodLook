@@ -100,10 +100,25 @@ export function mysqlConfig(parsed) {
   };
 }
 
-export function maskSecrets(parsed) {
+export function shouldMaskSecrets(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true';
+}
+
+export function maskValue(value, env = process.env) {
+  if (!shouldMaskSecrets(env) || !value) return;
+  console.log(`::add-mask::${value}`);
+}
+
+export function maskSecrets(parsed, env = process.env) {
   for (const value of [parsed.password, parsed.user, parsed.host, parsed.database]) {
-    if (value) console.log(`::add-mask::${value}`);
+    maskValue(value, env);
   }
+}
+
+export function userOnDuplicateUpdate(email) {
+  return email === QA_PROTECTED_EMAIL
+    ? 'id = id'
+    : 'display_name = VALUES(display_name), password_hash = VALUES(password_hash)';
 }
 
 export function assertQaSeedAllowed(env) {

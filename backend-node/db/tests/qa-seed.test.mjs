@@ -5,7 +5,10 @@ import {
   QA_PROTECTED_EMAIL,
   QA_RESET_EMAILS,
   assertQaSeedAllowed,
+  maskSecrets,
+  maskValue,
   parseQaSeedPasswords,
+  userOnDuplicateUpdate,
 } from '../qa-seed-lib.mjs';
 
 const previewUrl = 'mysql://db81522:preview-secret@db81522.public.databaseasp.net/db81522';
@@ -95,4 +98,31 @@ test('rejects invalid JSON and non-object maps without echoing the raw payload',
   );
   assert.throws(() => parseQaSeedPasswords('[]'), /QA_SEED_PASSWORDS/);
   assert.throws(() => parseQaSeedPasswords(undefined), /QA_SEED_PASSWORDS/);
+});
+
+test('does not print connection or QA secrets unless GITHUB_ACTIONS is true', () => {
+  const lines = [];
+  const original = console.log;
+  console.log = (...args) => { lines.push(args.map(String).join(' ')); };
+  const parsed = { password: 'db-pass-secret', user: 'db81522', host: 'db81522.public.databaseasp.net', database: 'db81522' };
+  try {
+    maskSecrets(parsed, {});
+    maskSecrets(parsed, { GITHUB_ACTIONS: '1' });
+    maskValue('qa-password-secret', {});
+    assert.equal(lines.some(line => line.includes('db-pass-secret') || line.includes('qa-password-secret')), false);
+    maskSecrets(parsed, { GITHUB_ACTIONS: 'true' });
+    maskValue('qa-password-secret', { GITHUB_ACTIONS: 'true' });
+  } finally {
+    console.log = original;
+  }
+  assert.ok(lines.includes('::add-mask::db-pass-secret'));
+  assert.ok(lines.includes('::add-mask::qa-password-secret'));
+  assert.equal(lines.filter(line => line.includes('db-pass-secret') || line.includes('qa-password-secret')).every(line => line.startsWith('::add-mask::')), true);
+});
+
+test('protected admin upsert keeps password_hash and display_name', () => {
+  assert.equal(userOnDuplicateUpdate(QA_PROTECTED_EMAIL), 'id = id');
+  assert.match(userOnDuplicateUpdate('owner.a@goodlook.test'), /password_hash/);
+  assert.match(userOnDuplicateUpdate('owner.a@goodlook.test'), /display_name/);
+  assert.equal(userOnDuplicateUpdate('owner.a@goodlook.test').includes('id = id'), false);
 });

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   AGENDA_51_PROFESSIONAL_ID,
   AGENDA_A_PROFESSIONAL_ID,
@@ -21,9 +23,11 @@ import {
   assertQaSeedAllowed,
   hashPassword,
   maskSecrets,
+  maskValue,
   mysqlConfig,
   parseQaSeedPasswords,
   qaId,
+  userOnDuplicateUpdate,
   wantsReset,
 } from './qa-seed-lib.mjs';
 
@@ -40,7 +44,7 @@ function numberedBusinessName(index) {
   return 'Negocio QA ' + String(index + 1).padStart(2, '0');
 }
 
-async function resetQa(connection) {
+export async function resetQa(connection) {
   const [found] = await connection.execute(
     `SELECT id FROM users WHERE email IN (${placeholders(QA_RESET_EMAILS.length)}) AND email <> ?`,
     [...QA_RESET_EMAILS, QA_PROTECTED_EMAIL],
@@ -84,7 +88,7 @@ async function upsertUser(connection, user, passwordHash) {
   await connection.execute(
     `INSERT INTO users (id, email, password_hash, display_name)
      VALUES (?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), password_hash = VALUES(password_hash)`,
+     ON DUPLICATE KEY UPDATE ${userOnDuplicateUpdate(user.email)}`,
     [user.id, user.email, passwordHash, user.displayName],
   );
 }
@@ -146,7 +150,7 @@ async function upsertHours(connection, professionalIndex, businessId, profession
   }
 }
 
-async function seed(connection, passwordHashes) {
+export async function seedQa(connection, passwordHashes) {
   for (const user of QA_USERS) {
     await upsertUser(connection, user, passwordHashes.get(user.email));
   }
@@ -201,12 +205,12 @@ async function seed(connection, passwordHashes) {
   await upsertHours(connection, 4, BUSINESS_QA_51_ID, AGENDA_51_PROFESSIONAL_ID);
 }
 
-try {
-  const parsed = assertQaSeedAllowed(process.env);
-  maskSecrets(parsed);
-  const passwords = parseQaSeedPasswords(process.env.QA_SEED_PASSWORDS);
+async function main(env, argv) {
+  const parsed = assertQaSeedAllowed(env);
+  maskSecrets(parsed, env);
+  const passwords = parseQaSeedPasswords(env.QA_SEED_PASSWORDS);
   for (const password of passwords.values()) {
-    if (password) console.log(`::add-mask::${password}`);
+    maskValue(password, env);
   }
   const passwordHashes = new Map();
   for (const [email, password] of passwords) {
@@ -225,10 +229,10 @@ try {
     await connection.query("SET time_zone = '+00:00'");
     await connection.beginTransaction();
     try {
-      if (wantsReset(process.argv.slice(2))) {
+      if (wantsReset(argv)) {
         await resetQa(connection);
       }
-      await seed(connection, passwordHashes);
+      await seedQa(connection, passwordHashes);
       await connection.commit();
     } catch (error) {
       await connection.rollback();
@@ -238,18 +242,24 @@ try {
   } finally {
     await connection.end();
   }
-} catch (error) {
-  const message = typeof error?.message === 'string' ? error.message : '';
-  if (
-    message.startsWith('PREVIEW_DATABASE_URL')
-    || message.startsWith('QA_SEED_PASSWORDS')
-    || message.startsWith('QA seed refuses')
-    || message.startsWith('Refusing production')
-    || message.startsWith('Preview database identity')
-    || message.startsWith('QA seed can only')
-  ) {
-    fail(message);
-  } else {
-    fail(`QA seed failed (${typeof error?.code === 'string' ? error.code : 'check configuration'}).`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  try {
+    await main(process.env, process.argv.slice(2));
+  } catch (error) {
+    const message = typeof error?.message === 'string' ? error.message : '';
+    if (
+      message.startsWith('PREVIEW_DATABASE_URL')
+      || message.startsWith('QA_SEED_PASSWORDS')
+      || message.startsWith('QA seed refuses')
+      || message.startsWith('Refusing production')
+      || message.startsWith('Preview database identity')
+      || message.startsWith('QA seed can only')
+    ) {
+      fail(message);
+    } else {
+      fail(`QA seed failed (${typeof error?.code === 'string' ? error.code : 'check configuration'}).`);
+    }
   }
 }

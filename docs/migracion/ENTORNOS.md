@@ -136,9 +136,17 @@ El nombre impreso tiene que ser `db81522`. `Ssl_cipher` tiene que venir informad
 
 ## Semilla de QA (db81522)
 
-La semilla de QA escribe solo en `db81522` (MariaDB 10.11), la misma identidad que `dev-goodlook` y los previews. El script es `backend-node/db/qa-seed.mjs`. No se ejecuta en push: el workflow `Preview QA seed` (job `seed-qa`) arranca únicamente con `workflow_dispatch`, `environment: preview`, `MYSQL_TLS=true` y los secretos `PREVIEW_DATABASE_URL` y `QA_SEED_PASSWORDS`. El input booleano `reset_qa` equivale a `--reset-qa`.
+La semilla de QA escribe solo en `db81522` (MariaDB 10.11), la misma identidad que `dev-goodlook` y los previews. El script es `backend-node/db/qa-seed.mjs`. El workflow `Preview QA seed` (job `seed-qa`) usa `environment: preview` y `MYSQL_TLS=true`. Los secretos `PREVIEW_DATABASE_URL` y `QA_SEED_PASSWORDS` van en el `env` de los pasos Guard y Load, no en el del job. El input `reset_qa` de `workflow_dispatch` equivale a `--reset-qa`.
 
-Las contraseñas no van en el repositorio, en los registros ni en la salida. Se reparte `QA_SEED_PASSWORDS` fuera de Git (secreto del entorno `preview` de Actions, o un `.env.preview` ignorado). El valor es un JSON `{ "correo": "contraseña" }` con las once cuentas `@goodlook.test`. El script las hashea con el mismo `scrypt` que el login (`backend-node/src/auth/password.ts`). Si falta la contraseña de un correo, falla nombrando el correo y no el valor.
+`workflow_dispatch` solo está disponible cuando el archivo del workflow está en la rama por defecto (`main`), y esta rama no se toca. Para lanzar la semilla desde GitHub hay que publicar `work/goodlook-migracion` en `ops/run-qa-seed`:
+
+```bash
+git push origin work/goodlook-migracion:ops/run-qa-seed
+```
+
+Ese `push` ejecuta el job con `reset_qa=false`. Un reset se hace en local con `--reset-qa`, o con `workflow_dispatch` cuando el archivo ya esté en `main`. No se lanza en push de `work/goodlook-migracion` ni de otras ramas.
+
+Las contraseñas no van en el repositorio, en los registros ni en la salida. Se reparte `QA_SEED_PASSWORDS` fuera de Git (secreto del entorno `preview` de Actions, o un `.env.preview` ignorado). El valor es un JSON `{ "correo": "contraseña" }` con las once cuentas `@goodlook.test`. El script las hashea con el mismo `scrypt` que el login (`backend-node/src/auth/password.ts`). Si falta la contraseña de un correo, falla nombrando el correo y no el valor. `::add-mask::` solo se emite cuando `GITHUB_ACTIONS=true`; en local no se imprime ningún secreto.
 
 Identidad: el mismo recorte que `db/preview-ops.mjs` (host y base `db81522` permitidos, `db80496` prohibida) más la guarda de `production-identity`. Cualquier otra identidad se rechaza. Si `GOODLOOK_ALLOW_PRODUCTION_MIGRATIONS` está definida, el script se niega aunque la URL sea de preview.
 
@@ -156,7 +164,7 @@ Cuentas (membresía en `memberships.role`: `owner`, `admin`, `professional`; un 
 10. `pwa@goodlook.test` (Cliente PWA).
 11. `teclado@goodlook.test` (Cliente Teclado).
 
-Datos: Estudio QA A y Estudio QA B, publicados, con servicio y horario reservables; 55 negocios publicados `Negocio QA 01`–`Negocio QA 55` (paginación de 50 y «Cargar más»; `Negocio QA 51` cae fuera de la primera página y es reservable); `Negocio QA sin servicios`, publicado y sin catálogo. El catálogo público solo deja reservar un profesional con membresía activa, así que la semilla crea tres cuentas internas de agenda (`agenda.a@goodlook.test`, `agenda.b@goodlook.test`, `agenda.51@goodlook.test`) con hash `disabled`: no se entra con ellas. `pro.a` y `pro.a2` siguen sin membresía y con perfil sin `user_id` para aceptar la invitación en la prueba. Los UUID son fijos (`81522aa0-0000-4000-8000-…`). La carga es idempotente (`INSERT … ON DUPLICATE KEY UPDATE`). `--reset-qa` borra y recrea las cuentas 2 a 11 y sus citas y membresías; no toca `jorge.admin`.
+Datos: Estudio QA A y Estudio QA B, publicados, con servicio y horario reservables; 55 negocios publicados `Negocio QA 01`–`Negocio QA 55` (paginación de 50 y «Cargar más»; `Negocio QA 51` cae fuera de la primera página y es reservable); `Negocio QA sin servicios`, publicado y sin catálogo. El catálogo público solo deja reservar un profesional con membresía activa, así que la semilla crea tres cuentas internas de agenda (`agenda.a@goodlook.test`, `agenda.b@goodlook.test`, `agenda.51@goodlook.test`) con hash `disabled`: no se entra con ellas. `pro.a` y `pro.a2` siguen sin membresía y con perfil sin `user_id` para aceptar la invitación en la prueba. Los UUID son fijos (`81522aa0-0000-4000-8000-…`). La carga es idempotente (`INSERT … ON DUPLICATE KEY UPDATE`). `jorge.admin@goodlook.test` se inserta solo si no existe; si ya está, no se cambian `password_hash` ni `display_name`, tampoco con `--reset-qa`. `--reset-qa` borra y recrea las cuentas 2 a 11 y sus citas y membresías; no toca `jorge.admin`, ni «Negocio Preview», ni los negocios que un usuario QA haya creado durante las pruebas (quedan publicados y sin esa membresía).
 
 Desde `backend-node`, con `.env.preview` ignorado por Git (sin `GOODLOOK_ALLOW_PRODUCTION_MIGRATIONS`):
 
@@ -197,7 +205,7 @@ Si la protección de despliegue de Vercel está activa, Frontend y QA necesitan 
 ## Vuelta atrás
 
 - Código: revertir el commit. No hay cambio de esquema ni de datos. Producción con `VERCEL_ENV=production` sigue pudiendo usar `db80496` mientras el commit esté integrado.
-- Semilla de QA: no hay cambio de esquema. Para vaciar las cuentas 2 a 11 y sus citas o membresías, relanzar el workflow con `reset_qa` o `node db/qa-seed.mjs --reset-qa` (sigue sin borrar `jorge.admin`). Revertir el commit retira el script y el workflow; las filas ya escritas en `db81522` permanecen hasta ese reset o un borrado acotado a los UUID `81522aa0-…`. No ejecutar el reset contra `db80496`. No hace falta tocar Vercel ni producción.
+- Semilla de QA: no hay cambio de esquema. Para vaciar las cuentas 2 a 11 y sus citas o membresías, `node db/qa-seed.mjs --reset-qa` (sigue sin borrar `jorge.admin`). El push a `ops/run-qa-seed` no hace reset. Revertir el commit retira el script y el workflow; las filas ya escritas en `db81522` permanecen hasta ese reset o un borrado acotado a los UUID `81522aa0-…`. No ejecutar el reset contra `db80496`. No hace falta tocar Vercel ni producción.
 - Variables: restaurar en Preview la `DATABASE_URL` anterior deja el preview otra vez sobre `db80496`, y el código nuevo impedirá que ese preview arranque. Para volver al comportamiento compartido hay que revertir también el código. No es el estado que pide la historia.
 - Base nueva: se puede borrar en MonsterASP después de quitar su URL de Vercel y de comprobar que producción sigue en `db80496`. No borrar `db80496`.
 - Un preview de esta rama, si Vercel lo construye solo al hacer push, fallará el arranque de la API mientras sus variables sigan apuntando a `db80496`. Ese fallo no redespliega `good-look.vercel.app`.
