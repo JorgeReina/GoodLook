@@ -1,4 +1,5 @@
 import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { customerSeesAppointment, effectiveAppointmentStatus } from '../appointments/status.js';
 
 const day = 86_400_000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -116,7 +117,7 @@ function decodeCursor(cursor: string, from: number, to: number): { at: string; i
 }
 
 export class MysqlAgendaStore implements AgendaStore {
-  constructor(private readonly pool: Pick<Pool, 'getConnection' | 'execute'>) {}
+  constructor(private readonly pool: Pick<Pool, 'getConnection' | 'execute'>, private readonly now: () => number = Date.now) {}
 
   async week(actorId: string, businessId: string, professionalId: string, monday: string): Promise<AgendaWeek | null> {
     const connection = await this.pool.getConnection();
@@ -136,6 +137,7 @@ export class MysqlAgendaStore implements AgendaStore {
       }
       const { timezone } = scope;
       const { from, to } = localWeek(monday, timezone);
+      const now = this.now();
       const profile = [businessId, professionalId];
       const bounds = [...profile, sqlTime(to), sqlTime(from)];
       const [hours] = await connection.execute<(RowDataPacket & WorkPeriod)[]>(`SELECT weekday,
@@ -154,7 +156,7 @@ export class MysqlAgendaStore implements AgendaStore {
         hours: hours.map(({ weekday, startTime, endTime }) => ({ weekday, startTime: startTime.slice(0, 5), endTime: endTime.slice(0, 5) })),
         closures: closures.map(({ id, startAt, endAt }) => ({ id, startAt: utc(startAt), endAt: utc(endAt) })),
         appointments: appointments.map(({ id, serviceId, serviceName, customerName, startAt, endAt, status, notes }) =>
-          ({ id, serviceId, serviceName, customerName, startAt: utc(startAt), endAt: utc(endAt), status, notes })),
+          ({ id, serviceId, serviceName, customerName, startAt: utc(startAt), endAt: utc(endAt), status: effectiveAppointmentStatus(status, endAt, now), notes })),
       };
       await connection.commit();
       return result;
@@ -168,7 +170,8 @@ export class MysqlAgendaStore implements AgendaStore {
 
   async bookings(actorId: string, from: number, to: number, cursor?: string | null): Promise<BookingPage> {
     const after = cursor == null ? null : decodeCursor(cursor, from, to);
-    const params = [actorId, sqlTime(from), sqlTime(to)];
+    const now = this.now();
+    const params = [actorId, sqlTime(from), sqlTime(to), sqlTime(now)];
     if (after) params.push(after.at, after.at, after.id);
     const [rows] = await this.pool.execute<AppointmentRow[]>(`SELECT a.id,a.business_id AS businessId,b.name AS businessName,b.timezone,
         a.professional_id AS professionalId,p.display_name AS professionalName,a.service_id AS serviceId,s.name AS serviceName,
@@ -178,15 +181,17 @@ export class MysqlAgendaStore implements AgendaStore {
       JOIN professionals p ON p.business_id = a.business_id AND p.id = a.professional_id
       JOIN services s ON s.business_id = a.business_id AND s.id = a.service_id
       WHERE a.customer_user_id = ? AND a.start_at >= ? AND a.start_at < ?
+        AND (a.status = 'cancelled' OR (a.status <> 'completed' AND a.end_at >= ?))
       ${after ? 'AND (a.start_at > ? OR (a.start_at = ? AND a.id > ?))' : ''}
       ORDER BY a.start_at,a.id LIMIT 101`, params);
-    const items = rows.slice(0, 100).map(row => {
-      const { id, businessId, businessName, timezone, professionalId, professionalName, serviceId, serviceName, status, priceCents, currency } = row;
+    const items = rows.slice(0, 100).filter(row => customerSeesAppointment(row.status, row.endAt, now)).map(row => {
+      const { id, businessId, businessName, timezone, professionalId, professionalName, serviceId, serviceName, priceCents, currency } = row;
       const startAt = utc(row.startAt);
       const endAt = utc(row.endAt);
       return {
         id, businessId, businessName, timezone, professionalId, professionalName, serviceId, serviceName,
-        status, priceCents, currency, startAt, endAt, durationMinutes: (Date.parse(endAt) - Date.parse(startAt)) / 60_000,
+        status: effectiveAppointmentStatus(row.status, row.endAt, now), priceCents, currency, startAt, endAt,
+        durationMinutes: (Date.parse(endAt) - Date.parse(startAt)) / 60_000,
       };
     });
     const last = items[items.length - 1];

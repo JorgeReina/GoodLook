@@ -1,11 +1,26 @@
 import { Router } from 'express';
 import { sessionUser } from '../auth/routes.js';
 import type { AuthStore } from '../auth/store.js';
-import type { AppointmentHandlers } from './routes.js';
+import { appointmentCancelHttpError, type AppointmentHandlers } from './routes.js';
 import { AppointmentError } from './service.js';
 
-export function bookingRoutes(store:AuthStore, origin:string, book:NonNullable<AppointmentHandlers['book']>) {
+export function bookingRoutes(store:AuthStore, origin:string, book:NonNullable<AppointmentHandlers['book']>, cancel?:AppointmentHandlers['cancel']) {
   const router=Router();
+  router.post('/:id/cancel',async(req,res,next)=>{
+    res.setHeader('Cache-Control','no-store');
+    try {
+      if(req.headers.origin!==origin) {res.status(403).json({code:'forbidden'}); return;}
+      const user=await sessionUser(req,store);
+      if(!user) {res.status(401).json({code:'unauthenticated'}); return;}
+      if(!cancel) {res.status(503).json({code:'unavailable'}); return;}
+      const appointmentId = typeof req.params.id === 'string' ? req.params.id : '';
+      res.json(await cancel({actorId:user.id,appointmentId}));
+    } catch(error) {
+      if(!(error instanceof AppointmentError)) {next(error);return;}
+      const mapped = appointmentCancelHttpError(error);
+      res.status(mapped.status).json(mapped.body);
+    }
+  });
   router.post('/',async(req,res,next)=>{
     res.setHeader('Cache-Control','no-store');
     try {

@@ -22,6 +22,8 @@ test('returns future 15 minute candidates within working hours that avoid occupi
  assert.deepEqual(actual.slots.map(s=>s.startAt),['2030-01-07T09:00:00.000Z','2030-01-07T10:00:00.000Z','2030-01-07T10:15:00.000Z','2030-01-07T10:30:00.000Z']);
  assert.equal(c.released,1);assert.equal(JSON.stringify(actual).includes('customer'),false);
  const q=c.calls.find(x=>x.sql.includes('FROM appointments'))!; assert.ok(q.sql.includes('business_id')&&q.sql.includes('professional_id')); assert.ok(!q.sql.includes('notes'));
+ assert.match(q.sql,/status IN \('booked','completed','no_show'\)/);
+ assert.equal(q.sql.includes('cancelled'), false);
 });
 test('returns generic unavailable for unpublished business, unknown service or non-matching professional',async()=>{
  const c=new Connection();c.public=false;await assert.rejects(publicAvailability(pool(c),req,clock),/unavailable/i);assert.equal(c.released,1);

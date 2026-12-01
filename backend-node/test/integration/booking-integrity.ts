@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { lockBusiness, lockProfessionalProfiles, lockProfessionalUsers } from '../../src/appointments/booking-locks.js';
 import { publicAvailability } from '../../src/appointments/public-availability.js';
-import { AppointmentError, createAppointment, createBooking, type AppointmentPool } from '../../src/appointments/service.js';
+import { AppointmentError, cancelAppointment, createAppointment, createBooking, listCustomerAppointments, listProfessionalAgenda, type AppointmentPool } from '../../src/appointments/service.js';
 
 type Fixture = Parameters<typeof createAppointment>[1];
 const code = (expected: string) => (error: unknown) => error instanceof AppointmentError && error.code === expected;
@@ -158,4 +158,33 @@ export async function verifyBookingIntegrity(pool: Pool, first: Fixture, busines
   assert.equal((await createAppointment(pool,pilot)).professionalId,pilotProfile);
   assert.equal((await publicAvailability(pool,pilotRange)).slots.length,0);
   await assert.rejects(createAppointment(pool,pilot),code('conflict'));
+
+  await pool.execute('UPDATE businesses SET is_public=TRUE WHERE id=?',[business]);
+  const freed = plus(first.startAt, 480);
+  const held = await createBooking(pool, {...quoted({...second, startAt: freed}), quote: freshQuote});
+  await cancelAppointment(pool, { actorId: second.actorId, appointmentId: held.appointment.id });
+  const freedRange = { businessId: business, professionalId: professional, serviceId: service, from: freed, to: plus(freed, 30) };
+  assert.equal((await publicAvailability(pool, freedRange)).slots.length, 1);
+  const otherCustomer = randomUUID();
+  await pool.execute('INSERT INTO users(id,email,password_hash,display_name) VALUES (?,?,?,?)',
+    [otherCustomer, `cancel-${otherCustomer}@example.test`, 'synthetic fixture', 'Otro cliente']);
+  const rebooked = await createBooking(pool, {...quoted({...second, actorId: otherCustomer, startAt: freed}), quote: freshQuote});
+  assert.equal(rebooked.appointment.startAt, freed);
+  const extra = plus(freed, 30);
+  const third = await createBooking(pool, {...quoted({...second, actorId: otherCustomer, startAt: extra}), quote: freshQuote});
+  assert.equal(third.appointment.startAt, extra);
+
+  const pastId = randomUUID();
+  await pool.execute(
+    "INSERT INTO appointments(id,business_id,professional_id,service_id,customer_user_id,start_at,end_at,status,notes,price_cents,currency) VALUES (?,?,?,?,?,?,?,'booked',NULL,1500,'EUR')",
+    [pastId, first.businessId, first.professionalId, first.serviceId, first.actorId, '2020-01-07 10:00:00.000', '2020-01-07 10:30:00.000'],
+  );
+  assert.deepEqual(await listCustomerAppointments(pool, {
+    actorId: first.actorId, from: '2020-01-01T00:00:00.000Z', to: '2020-01-31T00:00:00.000Z',
+  }), []);
+  const staffAgenda = await listProfessionalAgenda(pool, {
+    actorId: staff, businessId: first.businessId, professionalId: first.professionalId,
+    from: '2020-01-07T00:00:00.000Z', to: '2020-01-08T00:00:00.000Z',
+  });
+  assert.equal(staffAgenda.some(row => row.id === pastId && row.status === 'completed'), true);
 }

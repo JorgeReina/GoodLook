@@ -116,18 +116,13 @@ export async function verifyAgendaAndInvitations(pool: Pool) {
       closures: [{ id: closure, startAt: '2026-03-25T09:00:00.000Z', endAt: '2026-03-25T10:00:00.000Z' }],
       appointments: [{
         id: appointment, serviceId: service, serviceName: 'Corte Agenda', customerName: 'Cliente Agenda',
-        notes: 'Nota de prueba', status: 'booked', startAt: '2026-03-25T11:00:00.000Z', endAt: '2026-03-25T11:45:00.000Z',
+        notes: 'Nota de prueba', status: 'completed', startAt: '2026-03-25T11:00:00.000Z', endAt: '2026-03-25T11:45:00.000Z',
       }],
     });
     const history = '/me/bookings?from=2026-03-24T00:00:00.000Z&to=2026-03-26T00:00:00.000Z';
     const own = await fetchAs(customer, history);
     assert.equal(own.status, 200);
-    assert.deepEqual(await own.json(), { items: [{
-      id: appointment, businessId: firstBusiness, businessName: 'Local Madrid', timezone: 'Europe/Madrid',
-      professionalId: firstProfile, professionalName: 'Profesional Agenda', serviceId: service, serviceName: 'Corte Agenda',
-      startAt: '2026-03-25T11:00:00.000Z', endAt: '2026-03-25T11:45:00.000Z',
-      status: 'booked', priceCents: 2500, currency: 'EUR', durationMinutes: 45,
-    }], nextCursor: null });
+    assert.deepEqual(await own.json(), { items: [], nextCursor: null });
     const unrelated = await fetchAs(otherManager, history + '&actorId=' + customer);
     assert.equal(unrelated.status, 200);
     assert.deepEqual(await unrelated.json(), { items: [], nextCursor: null });
