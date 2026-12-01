@@ -71,7 +71,14 @@ function knownRole(value) {
 export function resolveDataRole(env) {
   const declared = knownRole(env.GOODLOOK_DATA_ENV);
   const vercelEnv = knownRole(env.VERCEL_ENV);
-  if (declared && vercelEnv && (vercelEnv === 'preview' || vercelEnv === 'production') && declared !== vercelEnv) {
+  const vercelProductionAllowsPreview = vercelEnv === 'production' && declared === 'preview';
+  if (
+    declared
+    && vercelEnv
+    && (vercelEnv === 'preview' || vercelEnv === 'production')
+    && declared !== vercelEnv
+    && !vercelProductionAllowsPreview
+  ) {
     throw new Error('GOODLOOK_DATA_ENV conflicts with VERCEL_ENV');
   }
   if (declared) return declared;
