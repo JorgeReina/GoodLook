@@ -78,7 +78,7 @@ Al arrancar, y también al limpiar contadores con `cleanup-rate-limits`, la API 
 - `GOODLOOK_DATA_ENV` manda si está definido (`development`, `preview` o `production`).
 - Si no, `VERCEL_ENV` (`development`, `preview` o `production`) fija el papel.
 - Si no hay ninguna de las dos, el papel queda `undeclared`. No se hereda `development`.
-- Si `GOODLOOK_DATA_ENV` contradice un `VERCEL_ENV` de preview o production, el proceso se detiene. Excepción: `VERCEL_ENV=production` con `GOODLOOK_DATA_ENV=preview` no es conflicto; el papel es `preview`. El resto no cambia: `GOODLOOK_DATA_ENV=production` con `VERCEL_ENV=preview` o `development` sigue fallando.
+- Si `GOODLOOK_DATA_ENV` contradice un `VERCEL_ENV` de preview o production, el proceso se detiene. Excepción: `VERCEL_ENV=production` con `GOODLOOK_DATA_ENV=preview` no es conflicto; el papel es `preview`. El resto no cambia: `GOODLOOK_DATA_ENV=production` con `VERCEL_ENV=preview` sigue siendo conflicto, y con `VERCEL_ENV=development` y `VERCEL=1` la guarda sigue rechazando la identidad de producción.
 
 `dev-goodlook` es un proyecto de Vercel aparte, sin SSO, cuyo despliegue de Production va contra `db81522` (`VERCEL_ENV=production` y `GOODLOOK_DATA_ENV=preview`). Con ese papel, la guarda solo acepta la identidad de `backend-node/config/preview-database.json` y rechaza `db80496`. En ese proyecto no van `GOODLOOK_MIGRATION_TARGET`, `GOODLOOK_MIGRATION_DIALECT` ni `GOODLOOK_ALLOW_PRODUCTION_MIGRATIONS`. Las migraciones siguen por el workflow `preview-db-migrate`.
 

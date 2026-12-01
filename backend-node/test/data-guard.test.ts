@@ -124,6 +124,49 @@ test('VERCEL production with GOODLOOK_DATA_ENV preview is the preview role', () 
     () => loadConfig({ ...remote, VERCEL: '1', VERCEL_ENV: 'preview', GOODLOOK_DATA_ENV: 'production', DATABASE_URL: productionUrl }),
     /conflicts with VERCEL_ENV/,
   );
+  assert.throws(
+    () => resolveDataRole({ VERCEL_ENV: 'production', GOODLOOK_DATA_ENV: 'development' }),
+    /conflicts with VERCEL_ENV/,
+  );
+  const vercelDevelopmentProduction = { VERCEL: '1', VERCEL_ENV: 'development', GOODLOOK_DATA_ENV: 'production' };
+  assert.equal(resolveDataRole(vercelDevelopmentProduction), 'production');
+  assert.throws(
+    () => assertDatabaseIsolation(vercelDevelopmentProduction, connection, production, preview),
+    /VERCEL=1 outside a production deployment/,
+  );
+});
+
+test('resolveDataRole covers every VERCEL_ENV and GOODLOOK_DATA_ENV pair', () => {
+  const roles = [undefined, 'development', 'preview', 'production'];
+  const expected = {
+    'undefined/undefined': 'undeclared',
+    'undefined/development': 'development',
+    'undefined/preview': 'preview',
+    'undefined/production': 'production',
+    'development/undefined': 'development',
+    'development/development': 'development',
+    'development/preview': 'conflict',
+    'development/production': 'conflict',
+    'preview/undefined': 'preview',
+    'preview/development': 'preview',
+    'preview/preview': 'preview',
+    'preview/production': 'preview',
+    'production/undefined': 'production',
+    'production/development': 'production',
+    'production/preview': 'conflict',
+    'production/production': 'production',
+  };
+  for (const dataEnv of roles) {
+    for (const vercelEnv of roles) {
+      const key = `${dataEnv}/${vercelEnv}`;
+      const env = { GOODLOOK_DATA_ENV: dataEnv, VERCEL_ENV: vercelEnv };
+      if (expected[key] === 'conflict') {
+        assert.throws(() => resolveDataRole(env), /conflicts with VERCEL_ENV/, key);
+      } else {
+        assert.equal(resolveDataRole(env), expected[key], key);
+      }
+    }
+  }
 });
 
 test('a missing identity fails closed for preview and other remote roles', () => {
