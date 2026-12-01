@@ -4,14 +4,12 @@ import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import type { Subscription } from 'rxjs';
 import { StatusMessage } from '../shared/status-message';
+import { appointmentStatusLabel } from '../api/appointment-status';
 import { type CustomerAppointment, CustomerApi } from './customer-api';
 import { price, slotDate, timeWindow } from './customer-display';
 
 const PERIOD_DAYS = 30;
 const PERIOD_MS = PERIOD_DAYS * 86_400_000;
-const statusLabels: Record<string, string> = {
-  booked: 'Confirmada', completed: 'Completada', cancelled: 'Cancelada', no_show: 'No presentada',
-};
 
 @Component({
   imports: [MatButtonModule, RouterLink, StatusMessage],
@@ -69,7 +67,7 @@ export class MyBookingsPage {
   protected readonly failed = signal(false);
   protected readonly price = price;
   protected readonly slotDate = slotDate;
-  protected readonly statusLabel = (status: string) => statusLabels[status] ?? 'Estado desconocido';
+  protected readonly statusLabel = appointmentStatusLabel;
 
   constructor() {
     this.load();

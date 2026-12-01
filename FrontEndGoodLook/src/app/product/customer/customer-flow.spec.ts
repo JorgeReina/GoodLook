@@ -259,4 +259,28 @@ describe('Recorrido cliente de producto', () => {
     expect(content().textContent).toContain('18,00');
     expect(content().textContent).toContain('26,00');
   });
+
+  it('acepta los estados del contrato en Mis citas y no filtra el listado en el cliente', async () => {
+    await harness.navigateByUrl('/mis-citas');
+    const request = http.expectOne(item => item.url === '/api/me/bookings');
+    expect(request.request.params.get('status')).toBeNull();
+    const base = { businessId: business.id, businessName: business.name, timezone: business.timezone,
+      professionalId: professional.id, professionalName: professional.displayName, serviceId: service.id,
+      startAt: '2026-01-02T10:00:00.000Z', endAt: '2026-01-02T10:30:00.000Z',
+      priceCents: 1800, currency: 'EUR' };
+    request.flush({ items: [
+      { ...base, id: 'a', serviceName: 'Corte', status: 'booked' },
+      { ...base, id: 'b', serviceName: 'Color', status: 'cancelled' },
+      { ...base, id: 'c', serviceName: 'Barba', status: 'no_show' },
+      { ...base, id: 'd', serviceName: 'Peinado', status: 'completed' },
+      { ...base, id: 'e', serviceName: 'Otro', status: 'pending' },
+    ], nextCursor: null });
+    render();
+    expect(content().textContent).toContain('Confirmada');
+    expect(content().textContent).toContain('Cancelada');
+    expect(content().textContent).toContain('No presentado');
+    expect(content().textContent).toContain('Completada');
+    expect(content().textContent).toContain('Estado desconocido');
+    expect(content().querySelectorAll('li').length).toBe(5);
+  });
 });
