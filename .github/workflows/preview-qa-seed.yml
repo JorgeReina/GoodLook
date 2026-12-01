@@ -1,0 +1,47 @@
+name: Preview QA seed
+
+on:
+  workflow_dispatch:
+    inputs:
+      reset_qa:
+        description: Borrar y recrear los usuarios QA 2 a 11 y sus datos dependientes. Nunca borra jorge.admin.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  seed-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    env:
+      PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+      QA_SEED_PASSWORDS: ${{ secrets.QA_SEED_PASSWORDS }}
+      MYSQL_TLS: 'true'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend-node/package-lock.json
+      - name: Install API dependencies
+        working-directory: backend-node
+        run: npm ci --no-audit --no-fund
+      - name: Guard QA seed identity
+        working-directory: backend-node
+        run: node --input-type=module -e "import { assertQaSeedAllowed } from './db/qa-seed-lib.mjs'; assertQaSeedAllowed(process.env); console.log('Preview QA database identity accepted.');"
+      - name: Load QA seed
+        working-directory: backend-node
+        env:
+          RESET_QA: ${{ inputs.reset_qa }}
+        run: |
+          if [ "$RESET_QA" = "true" ]; then
+            node db/qa-seed.mjs --reset-qa
+          else
+            node db/qa-seed.mjs
+          fi

@@ -1,10 +1,9 @@
 import { Router, type Request } from 'express';
-import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AuthStore, User } from './store.js';
 import type { AuthRateLimiter } from './rate-limit.js';
 import { clientAddress } from '../client-address.js';
-const scrypt = promisify(scryptCallback);
+import { checkPassword, hashPassword } from './password.js';
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 const publicUser = (u: User) => ({ id: u.id, email: u.email, displayName: u.displayName });
 const cookieName = 'goodlook_session';
@@ -23,17 +22,6 @@ export async function sessionUser(req: Request, store: AuthStore): Promise<User 
 }
 const validEmail = (v: unknown): v is string => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword = (v: unknown): v is string => typeof v === 'string' && v.length >= 10 && v.length <= 128;
-async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16).toString('hex');
-  const key = await scrypt(password, salt, 64) as Buffer;
-  return `scrypt$${salt}$${key.toString('hex')}`;
-}
-async function checkPassword(password: string, stored: string): Promise<boolean> {
-  const [algorithm, salt, hex, ...rest] = stored.split('$');
-  if (algorithm !== 'scrypt' || !/^[a-f0-9]{32}$/.test(salt ?? '') || !/^[a-f0-9]{128}$/.test(hex ?? '') || rest.length) return false;
-  const key = await scrypt(password, salt, 64) as Buffer;
-  return timingSafeEqual(key, Buffer.from(hex, 'hex'));
-}
 export function authRoutes(store: AuthStore, allowedOrigin: string, limiter?: AuthRateLimiter): Router {
   const router = Router();
   router.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });

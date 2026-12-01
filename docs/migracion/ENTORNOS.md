@@ -134,6 +134,39 @@ El nombre impreso tiene que ser `db81522`. `Ssl_cipher` tiene que venir informad
 
 `db/monsterasp-migrate.mjs` no participa en estos pasos.
 
+## Semilla de QA (db81522)
+
+La semilla de QA escribe solo en `db81522` (MariaDB 10.11), la misma identidad que `dev-goodlook` y los previews. El script es `backend-node/db/qa-seed.mjs`. No se ejecuta en push: el workflow `Preview QA seed` (job `seed-qa`) arranca únicamente con `workflow_dispatch`, `environment: preview`, `MYSQL_TLS=true` y los secretos `PREVIEW_DATABASE_URL` y `QA_SEED_PASSWORDS`. El input booleano `reset_qa` equivale a `--reset-qa`.
+
+Las contraseñas no van en el repositorio, en los registros ni en la salida. Se reparte `QA_SEED_PASSWORDS` fuera de Git (secreto del entorno `preview` de Actions, o un `.env.preview` ignorado). El valor es un JSON `{ "correo": "contraseña" }` con las once cuentas `@goodlook.test`. El script las hashea con el mismo `scrypt` que el login (`backend-node/src/auth/password.ts`). Si falta la contraseña de un correo, falla nombrando el correo y no el valor.
+
+Identidad: el mismo recorte que `db/preview-ops.mjs` (host y base `db81522` permitidos, `db80496` prohibida) más la guarda de `production-identity`. Cualquier otra identidad se rechaza. Si `GOODLOOK_ALLOW_PRODUCTION_MIGRATIONS` está definida, el script se niega aunque la URL sea de preview.
+
+Cuentas (membresía en `memberships.role`: `owner`, `admin`, `professional`; un cliente es un usuario sin membresía):
+
+1. `jorge.admin@goodlook.test` (Jorge (admin)): admin en Estudio QA A y Estudio QA B. Nunca se borra.
+2. `owner.a@goodlook.test` (Responsable QA A): owner de Estudio QA A.
+3. `admin.a@goodlook.test` (Admin QA A): admin de Estudio QA A.
+4. `pro.a@goodlook.test` (Profesional QA A): sin membresía; se vincula aceptando la invitación en la prueba.
+5. `pro.a2@goodlook.test` (Profesional QA A2): sin membresía.
+6. `cliente.1@goodlook.test` (Cliente QA 1).
+7. `cliente.2@goodlook.test` (Cliente QA 2).
+8. `owner.b@goodlook.test` (Responsable QA B): owner de Estudio QA B.
+9. `ajeno@goodlook.test` (Usuario ajeno).
+10. `pwa@goodlook.test` (Cliente PWA).
+11. `teclado@goodlook.test` (Cliente Teclado).
+
+Datos: Estudio QA A y Estudio QA B, publicados, con servicio y horario reservables; 55 negocios publicados `Negocio QA 01`–`Negocio QA 55` (paginación de 50 y «Cargar más»; `Negocio QA 51` cae fuera de la primera página y es reservable); `Negocio QA sin servicios`, publicado y sin catálogo. El catálogo público solo deja reservar un profesional con membresía activa, así que la semilla crea tres cuentas internas de agenda (`agenda.a@goodlook.test`, `agenda.b@goodlook.test`, `agenda.51@goodlook.test`) con hash `disabled`: no se entra con ellas. `pro.a` y `pro.a2` siguen sin membresía y con perfil sin `user_id` para aceptar la invitación en la prueba. Los UUID son fijos (`81522aa0-0000-4000-8000-…`). La carga es idempotente (`INSERT … ON DUPLICATE KEY UPDATE`). `--reset-qa` borra y recrea las cuentas 2 a 11 y sus citas y membresías; no toca `jorge.admin`.
+
+Desde `backend-node`, con `.env.preview` ignorado por Git (sin `GOODLOOK_ALLOW_PRODUCTION_MIGRATIONS`):
+
+```bash
+node --env-file=.env.preview db/qa-seed.mjs
+node --env-file=.env.preview db/qa-seed.mjs --reset-qa
+```
+
+No lanzar el workflow ni el script contra `db80496` ni contra producción. No hace falta tocar Vercel: `dev-goodlook` y los previews ya leen `db81522` cuando sus variables apuntan a esa identidad.
+
 ## Acciones manuales
 
 Coste consultado el 2026-11-20 en la [lista de precios](https://www.monsterasp.net/Pricing/) y en la ayuda de [crear una base MySQL](https://help.monsterasp.net/databases/mysql/create-database) y de [planes Free y Premium](https://help.monsterasp.net/getting-started/first-steps/free-vs-premium). No se ha entrado en la cuenta, así que el hueco real de bases hay que confirmarlo en el panel.
@@ -164,6 +197,7 @@ Si la protección de despliegue de Vercel está activa, Frontend y QA necesitan 
 ## Vuelta atrás
 
 - Código: revertir el commit. No hay cambio de esquema ni de datos. Producción con `VERCEL_ENV=production` sigue pudiendo usar `db80496` mientras el commit esté integrado.
+- Semilla de QA: no hay cambio de esquema. Para vaciar las cuentas 2 a 11 y sus citas o membresías, relanzar el workflow con `reset_qa` o `node db/qa-seed.mjs --reset-qa` (sigue sin borrar `jorge.admin`). Revertir el commit retira el script y el workflow; las filas ya escritas en `db81522` permanecen hasta ese reset o un borrado acotado a los UUID `81522aa0-…`. No ejecutar el reset contra `db80496`. No hace falta tocar Vercel ni producción.
 - Variables: restaurar en Preview la `DATABASE_URL` anterior deja el preview otra vez sobre `db80496`, y el código nuevo impedirá que ese preview arranque. Para volver al comportamiento compartido hay que revertir también el código. No es el estado que pide la historia.
 - Base nueva: se puede borrar en MonsterASP después de quitar su URL de Vercel y de comprobar que producción sigue en `db80496`. No borrar `db80496`.
 - Un preview de esta rama, si Vercel lo construye solo al hacer push, fallará el arranque de la API mientras sus variables sigan apuntando a `db80496`. Ese fallo no redespliega `good-look.vercel.app`.
