@@ -47,7 +47,7 @@ describe('PilotApiService', () => {
     expect(req.request.params.get('from')).toBe('2030-01-07T00:00:00.000Z');
     expect(req.request.params.get('to')).toBe('2030-02-07T00:00:00.000Z');
     expect(req.request.withCredentials).toBeTrue();
-    http.expectNone('/api/appointments/agenda');
+    expect(http.match(r => r.url === '/api/appointments/agenda' || r.urlWithParams.startsWith('/api/appointments/agenda')).length).toBe(0);
     req.flush([]);
   });
 });
