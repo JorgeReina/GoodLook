@@ -6,6 +6,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src --max-warnings=0",
     "lint:openapi": "redocly lint openapi.yaml",
     "test": "node --import tsx --test test/*.test.ts",
     "start": "node dist/server.js"
@@ -17,11 +18,14 @@
     "mysql2": "^3.24.6"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@redocly/cli": "2.87.0",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.2",
+    "eslint": "^10.16.0",
     "tsx": "^4.23.15",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
   },
   "private": true,
   "engines": {

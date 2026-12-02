@@ -1,8 +1,8 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, finalize } from 'rxjs';
+import { NavigationEnd, NavigationStart, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { finalize } from 'rxjs';
 import { ProductConnection } from './install/connection.service';
 import { ProductUpdate } from './install/update.service';
 import { SessionService } from './session.service';
@@ -31,13 +31,18 @@ export class ShellComponent {
   protected readonly exactLink = { exact: true };
 
   constructor() {
-    this.router.events.pipe(
-      filter(event => event instanceof NavigationEnd),
-      takeUntilDestroyed(),
-    ).subscribe(() => afterNextRender(() => {
-      const main = this.main().nativeElement;
-      (main.querySelector<HTMLElement>('h1') ?? main).focus();
-    }, { injector: this.injector }));
+    let moveFocus = this.router.navigated;
+    this.router.events.pipe(takeUntilDestroyed()).subscribe(event => {
+      if (event instanceof NavigationStart) {
+        moveFocus = this.router.navigated;
+        return;
+      }
+      if (!(event instanceof NavigationEnd) || !moveFocus) return;
+      afterNextRender(() => {
+        const main = this.main().nativeElement;
+        (main.querySelector<HTMLElement>('h1') ?? main).focus();
+      }, { injector: this.injector });
+    });
 
     this.session.ensure().pipe(takeUntilDestroyed()).subscribe();
   }

@@ -16,7 +16,7 @@ export interface Agenda {
 export class AgendaApi {
   private readonly http = inject(HttpClient);
 
-  /** Semana de producto (Gestión y Mi agenda). El GET del piloto `/api/appointments/agenda` usa otro contrato. */
+  /** Semana de producto (Gestión y Mi agenda). No llama a GET `/api/appointments/agenda`. */
   week(businessId: string, professionalId: string, weekStart: string) {
     return this.http.get<Agenda>('/api/agenda', { params: { businessId, professionalId, weekStart } });
   }
