@@ -35,7 +35,6 @@ jobs:
         working-directory: backend-node
         env:
           PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
-          QA_SEED_PASSWORDS: ${{ secrets.QA_SEED_PASSWORDS }}
           MYSQL_TLS: 'true'
         run: node --input-type=module -e "import { assertQaSeedAllowed } from './db/qa-seed-lib.mjs'; assertQaSeedAllowed(process.env); console.log('Preview QA database identity accepted.');"
       - name: Load QA seed

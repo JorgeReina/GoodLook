@@ -136,7 +136,7 @@ El nombre impreso tiene que ser `db81522`. `Ssl_cipher` tiene que venir informad
 
 ## Semilla de QA (db81522)
 
-La semilla de QA escribe solo en `db81522` (MariaDB 10.11), la misma identidad que `dev-goodlook` y los previews. El script es `backend-node/db/qa-seed.mjs`. El workflow `Preview QA seed` (job `seed-qa`) usa `environment: preview` y `MYSQL_TLS=true`. Los secretos `PREVIEW_DATABASE_URL` y `QA_SEED_PASSWORDS` van en el `env` de los pasos Guard y Load, no en el del job. El input `reset_qa` de `workflow_dispatch` equivale a `--reset-qa`.
+La semilla de QA escribe solo en `db81522` (MariaDB 10.11), la misma identidad que `dev-goodlook` y los previews. El script es `backend-node/db/qa-seed.mjs`. El workflow `Preview QA seed` (job `seed-qa`) usa `environment: preview` y `MYSQL_TLS=true`. `PREVIEW_DATABASE_URL` va en el `env` de Guard y Load; `QA_SEED_PASSWORDS` solo en Load. Ninguno está en el `env` del job. El input `reset_qa` de `workflow_dispatch` equivale a `--reset-qa`.
 
 `workflow_dispatch` solo está disponible cuando el archivo del workflow está en la rama por defecto (`main`), y esta rama no se toca. Para lanzar la semilla desde GitHub hay que publicar `work/goodlook-migracion` en `ops/run-qa-seed`:
 
