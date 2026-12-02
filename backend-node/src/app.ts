@@ -17,14 +17,21 @@ import { managementRoutes } from './product/management-routes.js';
 import type { ManagementService } from './product/management-service.js';
 import { agendaRoutes } from './product/agenda-routes.js';
 import type { AgendaStore } from './product/agenda-store.js';
+import type { DataRole } from './data-guard.js';
 
-export function createApp(options?: { store: AuthStore; allowedOrigin: string; appointments?: AppointmentHandlers; professionals?: ProfessionalService; invitations?: InvitationService; catalog?: CatalogService; authLimiter?: AuthRateLimiter; availabilityLimiter?: AvailabilityLimiter; publicCatalog?: express.Router; memberships?: MembershipStore; management?: ManagementService; agenda?: AgendaStore }) {
+export function createApp(options?: { store: AuthStore; allowedOrigin: string; appointments?: AppointmentHandlers; professionals?: ProfessionalService; invitations?: InvitationService; catalog?: CatalogService; authLimiter?: AuthRateLimiter; availabilityLimiter?: AvailabilityLimiter; publicCatalog?: express.Router; memberships?: MembershipStore; management?: ManagementService; agenda?: AgendaStore; dataRole?: DataRole }) {
 const app = express();
 app.disable('x-powered-by');
 // Leave trust proxy off. req.ip would parse X-Forwarded-For, which a client can forge
 // off Vercel and which is the wrong control even on Vercel. See clientAddress().
 app.set('trust proxy', false);
 app.use(express.json({ limit: '32kb' }));
+if (options?.dataRole === 'preview') {
+  app.use((_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
+}
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });

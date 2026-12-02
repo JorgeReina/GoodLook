@@ -55,6 +55,7 @@ export function createRuntime(env: NodeJS.ProcessEnv = process.env) {
     availabilityLimiter,
     store: new MysqlAuthStore(pool),
     allowedOrigin: config.origin,
+    dataRole: config.dataRole,
     catalog: new CatalogService(new MysqlCatalogStore(pool)),
     invitations: new InvitationService(new MysqlInvitationStore(pool)),
     professionals: new ProfessionalService(new MysqlProfessionalsStore(pool)),

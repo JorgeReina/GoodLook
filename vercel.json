@@ -6,6 +6,11 @@
   "redirects": [ { "source": "/", "destination": "/producto/", "permanent": false } ],
   "headers": [
     {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "dev-goodlook.vercel.app" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
       "source": "/producto/ngsw-worker.js",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache" },
