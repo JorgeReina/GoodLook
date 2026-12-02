@@ -40,6 +40,16 @@ describe('PilotApiService', () => {
     expect(req.request.withCredentials).toBeTrue();
     req.flush({});
   });
+  it('lists the customer agenda on GET /api/appointments/me, not GET /api/appointments/agenda', () => {
+    api.appointments('2030-01-07T00:00:00.000Z', '2030-02-07T00:00:00.000Z').subscribe();
+    const req = http.expectOne(item => item.url === '/api/appointments/me');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('from')).toBe('2030-01-07T00:00:00.000Z');
+    expect(req.request.params.get('to')).toBe('2030-02-07T00:00:00.000Z');
+    expect(req.request.withCredentials).toBeTrue();
+    expect(http.match(r => r.url === '/api/appointments/agenda' || r.urlWithParams.startsWith('/api/appointments/agenda')).length).toBe(0);
+    req.flush([]);
+  });
 });
 
 describe('availability API', () => {
