@@ -7,9 +7,6 @@ on:
         description: Borrar y recrear los usuarios QA 2 a 11 y sus datos dependientes. Nunca borra jorge.admin.
         type: boolean
         default: false
-  push:
-    branches:
-      - ops/run-qa-seed
 
 permissions:
   contents: read
@@ -43,7 +40,7 @@ jobs:
           PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
           QA_SEED_PASSWORDS: ${{ secrets.QA_SEED_PASSWORDS }}
           MYSQL_TLS: 'true'
-          RESET_QA: ${{ github.event_name == 'workflow_dispatch' && inputs.reset_qa }}
+          RESET_QA: ${{ inputs.reset_qa }}
         run: |
           if [ "$RESET_QA" = "true" ]; then
             node db/qa-seed.mjs --reset-qa
