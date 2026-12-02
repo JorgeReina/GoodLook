@@ -18,6 +18,14 @@ h1, h2, h3 { font-family: Georgia, serif; line-height: 1.15; }
 h1 { margin: 0; font-size: clamp(2.1rem, 6vw, 3.4rem); }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--gl-green); outline-offset: 3px; }
+/* `.mdc-button` (y el icon/FAB) ponen `outline: none` con la misma especificidad que
+   `:focus-visible` y se inyectan después, así que anulan el anillo global. */
+.mdc-button:focus-visible,
+.mat-mdc-icon-button:focus-visible,
+.mat-mdc-fab-base:focus-visible {
+  outline: 3px solid var(--gl-green);
+  outline-offset: 3px;
+}
 .gl-main:focus { outline-offset: -3px; }
 .gl-skip:not(:focus) { position: absolute; block-size: 1px; inline-size: 1px; clip-path: inset(50%); overflow: hidden; }
 .gl-skip:focus { position: fixed; z-index: 2; inset: .75rem auto auto .75rem; padding: .75rem; background: var(--gl-surface); }
