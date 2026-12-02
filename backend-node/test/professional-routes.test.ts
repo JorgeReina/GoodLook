@@ -15,11 +15,11 @@ before(async()=>{await new Promise<void>((resolve,reject)=>{server.once('listeni
 after(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));
 const post=(session?:string,requestOrigin?:string)=>fetch(`${base}/api/professionals`,{method:'POST',headers:{'content-type':'application/json',...(session?{cookie:session}:{}),...(requestOrigin?{origin:requestOrigin}:{})},body:JSON.stringify({businessId:business,displayName:'Example',actorId:'attacker'})});
 test('public list validates businessId and exposes only safe profile',async()=>{
- let r=await fetch(`${base}/api/professionals?businessId=bad`);assert.equal(r.status,400);
+ let r=await fetch(`${base}/api/professionals?businessId=bad`);assert.equal(r.status,400);assert.deepEqual(await r.json(),{code:'invalid_input'});
  r=await fetch(`${base}/api/professionals?businessId=${business}`);assert.equal(r.status,200);assert.deepEqual(await r.json(),[{id:user.id,businessId:business,displayName:'Example'}]);assert.equal(r.headers.get('cache-control'),'no-store');
 });
 test('creation requires session, correct origin and an authorized role',async()=>{
- assert.equal((await post(undefined,origin)).status,401);assert.equal((await post(cookie,'https://evil.test')).status,403);assert.equal((await post(cookie)).status,403);
+ const unauthenticated=await post(undefined,origin);assert.equal(unauthenticated.status,401);assert.deepEqual(await unauthenticated.json(),{code:'unauthenticated'});const forbidden=await post(cookie,'https://evil.test');assert.equal(forbidden.status,403);assert.deepEqual(await forbidden.json(),{code:'forbidden'});assert.equal((await post(cookie)).status,403);
  assert.equal((await post(cookie,origin)).status,403);assert.equal(actor,user.id);
  allow=true;const response=await post(cookie,origin);assert.equal(response.status,201);assert.equal(actor,user.id);assert.equal((await response.json()).displayName,'Example');
 });

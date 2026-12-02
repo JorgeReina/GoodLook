@@ -17,6 +17,7 @@ import { managementRoutes } from './product/management-routes.js';
 import type { ManagementService } from './product/management-service.js';
 import { agendaRoutes } from './product/agenda-routes.js';
 import type { AgendaStore } from './product/agenda-store.js';
+import { sendError } from './http/api-error.js';
 
 export function createApp(options?: { store: AuthStore; allowedOrigin: string; appointments?: AppointmentHandlers; professionals?: ProfessionalService; invitations?: InvitationService; catalog?: CatalogService; authLimiter?: AuthRateLimiter; availabilityLimiter?: AvailabilityLimiter; publicCatalog?: express.Router; memberships?: MembershipStore; management?: ManagementService; agenda?: AgendaStore }) {
 const app = express();
@@ -47,7 +48,7 @@ if (options) {
 }
 
 app.use((_req, res) => {
-  res.status(404).json({ error: 'Not found' });
+  sendError(res, 404, 'not_found');
 });
 
 const handleError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
@@ -57,15 +58,15 @@ const handleError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
   }
   if (typeof error === 'object' && error !== null && 'type' in error) {
     if (error.type === 'entity.parse.failed') {
-      res.status(400).json({ error: 'Invalid JSON' });
+      sendError(res, 400, 'invalid_input');
       return;
     }
     if (error.type === 'entity.too.large') {
-      res.status(413).json({ error: 'Request too large' });
+      sendError(res, 413, 'request_too_large');
       return;
     }
   }
-  res.status(500).json({ error: 'Internal server error' });
+  sendError(res, 500, 'internal_error');
 };
 app.use(handleError);
 return app;

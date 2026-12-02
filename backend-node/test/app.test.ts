@@ -24,7 +24,7 @@ test('GET /health responds with a JSON health status', async () => {
 test('unknown routes respond with a JSON 404', async () => {
   const res = await fetch(`${baseUrl}/missing`);
   assert.equal(res.status, 404);
-  assert.deepEqual(await res.json(), { error: 'Not found' });
+  assert.deepEqual(await res.json(), { code: 'not_found' });
 });
 
 test('malformed JSON receives a safe 400 response', async () => {
@@ -33,6 +33,6 @@ test('malformed JSON receives a safe 400 response', async () => {
   });
   assert.equal(res.status, 400);
   const text = await res.text();
-  assert.deepEqual(JSON.parse(text), { error: 'Invalid JSON' });
+  assert.deepEqual(JSON.parse(text), { code: 'invalid_input' });
   assert.doesNotMatch(text, /not-valid-secret|stack/i);
 });
