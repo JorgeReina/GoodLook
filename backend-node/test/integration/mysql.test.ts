@@ -15,6 +15,8 @@ import { verifyProductSchemaUpgrade } from './product-schema.js';
 import { concurrentAt, verifyBookingIntegrity } from './booking-integrity.js';
 import { verifyManagementRaces } from './management-races.js';
 import { verifyAgendaAndInvitations } from './agenda-invitations.js';
+import { resetQa, seedQa } from '../../db/qa-seed.mjs';
+import { hashPassword, QA_LOGIN_EMAILS, QA_PROTECTED_EMAIL, QA_USERS } from '../../db/qa-seed-lib.mjs';
 import { ManagementService } from '../../src/product/management-service.js';
 import { MysqlManagementStore } from '../../src/product/management-store.js';
 
@@ -27,7 +29,7 @@ const expectedContainer = process.env.GOODLOOK_TEST_CONTAINER_ID!;
 const pool = createPool({ host:'127.0.0.1', port:33317, user:'goodlook_test', password:'local_test_only_password', database:'goodlook_disposable_test', timezone:'Z', connectionLimit:5, multipleStatements:true });
 type R = RowDataPacket & Record<string, unknown>;
 
-test('isolated database: migrations, identity, tenant checks and racing bookings', {timeout:30_000}, async t => {
+test('isolated database: migrations, identity, tenant checks and racing bookings', {timeout:120_000}, async t => {
   let server: ReturnType<ReturnType<typeof createApp>['listen']> | undefined;
   try {
     const [identity] = await pool.query<R[]>('SELECT @@hostname AS host, DATABASE() AS db, VERSION() AS version');
@@ -192,6 +194,61 @@ test('isolated database: migrations, identity, tenant checks and racing bookings
     await t.test('cross-location, idempotency and concurrent availability changes',()=>verifyBookingIntegrity(pool,booking,otherBusiness,otherService,staffUser));
     await t.test('HTTP management and booking races preserve confirmed appointments',()=>verifyManagementRaces(pool,store,base,origin,booking,owner));
     await t.test('agenda roles and concurrent invitation acceptance',()=>verifyAgendaAndInvitations(pool));
+    await t.test('QA seed is idempotent and reset keeps jorge.admin and Negocio Preview', {timeout:60_000}, async () => {
+      const previewBusinessId = '81522000-0000-4000-8000-000000000002';
+      await pool.execute(
+        'INSERT INTO businesses (id, name, timezone, is_public) VALUES (?, ?, ?, 1) ON DUPLICATE KEY UPDATE name = VALUES(name)',
+        [previewBusinessId, 'Negocio Preview', 'Europe/Madrid'],
+      );
+      await pool.execute(
+        'INSERT INTO users (id, email, password_hash, display_name) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), display_name = VALUES(display_name)',
+        [QA_USERS[0].id, QA_PROTECTED_EMAIL, 'keep-jorge-hash', 'Jorge locked'],
+      );
+      const hashes = new Map();
+      for (const email of QA_LOGIN_EMAILS) hashes.set(email, await hashPassword('integration-qa-password'));
+      const conn = await pool.getConnection();
+      const counts = async () => {
+        const [rows] = await pool.query<R[]>(`SELECT
+          (SELECT COUNT(*) FROM users WHERE email LIKE '%@goodlook.test') AS users,
+          (SELECT COUNT(*) FROM businesses WHERE id LIKE '81522aa0%' OR id = ?) AS seeded_businesses,
+          (SELECT COUNT(*) FROM memberships WHERE business_id LIKE '81522aa0%') AS memberships`, [previewBusinessId]);
+        return { users: Number(rows[0].users), businesses: Number(rows[0].seeded_businesses), memberships: Number(rows[0].memberships) };
+      };
+      const jorge = async () => {
+        const [rows] = await pool.execute<R[]>('SELECT password_hash AS passwordHash, display_name AS displayName FROM users WHERE email = ?', [QA_PROTECTED_EMAIL]);
+        return rows[0];
+      };
+      try {
+        await conn.query("SET time_zone = '+00:00'");
+        await conn.beginTransaction();
+        await seedQa(conn, hashes);
+        await conn.commit();
+        const first = await counts();
+        await conn.beginTransaction();
+        await seedQa(conn, hashes);
+        await conn.commit();
+        assert.deepEqual(await counts(), first);
+        assert.equal((await jorge()).passwordHash, 'keep-jorge-hash');
+        assert.equal((await jorge()).displayName, 'Jorge locked');
+        await pool.execute('UPDATE users SET display_name = ? WHERE email = ?', ['mutated', 'owner.a@goodlook.test']);
+        await conn.beginTransaction();
+        await resetQa(conn);
+        await seedQa(conn, hashes);
+        await conn.commit();
+        assert.equal((await jorge()).passwordHash, 'keep-jorge-hash');
+        assert.equal((await jorge()).displayName, 'Jorge locked');
+        const [preview] = await pool.execute<R[]>('SELECT name FROM businesses WHERE id = ?', [previewBusinessId]);
+        assert.equal(preview[0].name, 'Negocio Preview');
+        const [owner] = await pool.execute<R[]>('SELECT display_name AS displayName FROM users WHERE email = ?', ['owner.a@goodlook.test']);
+        assert.equal(owner[0].displayName, 'Responsable QA A');
+        assert.deepEqual(await counts(), first);
+      } catch (error) {
+        await conn.rollback().catch(() => {});
+        throw error;
+      } finally {
+        conn.release();
+      }
+    });
   } finally {
     if (server) await new Promise<void>((resolve,reject)=>server!.close(e=>e?reject(e):resolve()));
     await pool.end();
