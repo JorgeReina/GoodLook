@@ -15,12 +15,21 @@ describe('Carcasa GoodLook', () => {
   it('muestra los espacios de un dueño con perfil, enfoca la nueva página y borra el menú al salir', async () => {
     const fixture = TestBed.createComponent(ShellComponent);
     const http = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
     fixture.detectChanges();
     http.expectOne('/api/auth/me').flush({ id: 'person', email: 'person@example.test', displayName: 'Persona de prueba' });
     http.expectOne('/api/me/memberships').flush([
       { businessId: 'studio', businessName: 'Estudio', timezone: 'Europe/Madrid', role: 'owner', professionalId: 'profile' },
     ]);
-    const router = TestBed.inject(Router);
+    const catalogOpened = router.navigateByUrl('/');
+    fixture.detectChanges();
+    for (const request of http.match('/api/catalog/businesses')) request.flush([]);
+    await catalogOpened;
+    fixture.detectChanges();
+
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('main h1')).not.toBe(document.activeElement);
+
     await router.navigateByUrl('/gestion');
     fixture.detectChanges();
     http.expectOne('/api/manage/businesses/studio').flush({
@@ -28,8 +37,9 @@ describe('Carcasa GoodLook', () => {
       services: [], staff: [],
     });
     await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const host: HTMLElement = fixture.nativeElement;
     expect(host.querySelector('main h1')).toBe(document.activeElement);
     expect(host.querySelector('nav a[href="/gestion"]')?.getAttribute('aria-current')).toBe('page');
     expect(host.querySelector('nav a[href="/mi-agenda"]')).not.toBeNull();
@@ -40,12 +50,14 @@ describe('Carcasa GoodLook', () => {
     http.expectOne({ url: '/api/auth/logout', method: 'POST' }).flush(null);
     await fixture.whenStable();
     fixture.detectChanges();
-    http.expectOne('/api/catalog/businesses').flush([]);
+    for (const request of http.match('/api/catalog/businesses')) {
+      if (!request.cancelled) request.flush([]);
+    }
     expect(router.url).toBe('/');
     expect(host.querySelector('nav a[href="/gestion"]')).toBeNull();
     expect(host.querySelector('nav a[href="/mi-agenda"]')).toBeNull();
     expect(host.querySelector('nav a[href="/acceso"]')).not.toBeNull();
-    http.verify();
+    http.verify({ ignoreCancelled: true });
   });
 
   it('crea la cuenta, abre la sesión y recupera el destino privado solicitado', async () => {

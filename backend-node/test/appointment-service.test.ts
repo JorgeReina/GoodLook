@@ -20,7 +20,7 @@ class Connection implements SqlConnection {
     if (sql.includes('FROM appointments') && sql.includes('FOR UPDATE')) return [[...(this.conflict ? [{ id: id(8) }] : [])], []];
     if (sql.includes('FROM memberships')) return [[...(this.membership ? [{ role: this.membership }] : [])], []];
     if (sql.includes('FROM professionals') && !sql.includes('FOR UPDATE')) return [[{ user_id: this.professionalUserId }], []];
-    if (sql.includes('FROM appointments')) return [[{ id: id(8), status: 'booked', end_at: '2030-01-07 10:30:00.000' }], []];
+    if (sql.includes('FROM appointments')) return [[{ id: id(8), service_id: id(4), customer_user_id: id(3), start_at: '2030-01-07 10:00:00.000', end_at: '2030-01-07 10:30:00.000', status: 'booked', notes: null }], []];
     return [{ affectedRows: 1 }, []];
   }
 }
@@ -182,7 +182,15 @@ test('professional agenda still returns a past booked row as completed', async (
     actorId: id(3), businessId: id(1), professionalId: id(2),
     from:'2030-01-07T00:00:00.000Z', to:'2030-01-14T00:00:00.000Z',
   }, {now: () => Date.parse('2030-01-07T11:00:00.000Z')});
-  assert.equal(result[0].status, 'completed');
+  assert.deepEqual(result, [{
+    id: id(8), serviceId: id(4), customerUserId: id(3),
+    startAt: '2030-01-07T10:00:00.000Z', endAt: '2030-01-07T10:30:00.000Z',
+    status: 'completed', notes: null,
+  }]);
+  assert.equal('service_id' in result[0], false);
+  assert.equal('customer_user_id' in result[0], false);
+  assert.equal('start_at' in result[0], false);
+  assert.equal('end_at' in result[0], false);
 });
 
 test('customer can cancel a future booked appointment and the update uses the occupancy lock order', async () => {

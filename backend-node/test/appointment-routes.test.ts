@@ -24,7 +24,19 @@ const appointments = {
     return {id:input.appointmentId,status:'cancelled'};
   },
   async mine(input: any) { recorded = input; return []; },
-  async agenda(input: any) { recorded = input; if (input.professionalId === 'forbidden') throw new AppointmentError('forbidden','Forbidden'); return []; },
+  async agenda(input: any) {
+    recorded = input;
+    if (input.professionalId === 'forbidden') throw new AppointmentError('forbidden','Forbidden');
+    return [{
+      id: '00000000-0000-4000-8000-000000000008',
+      serviceId: '00000000-0000-4000-8000-000000000004',
+      customerUserId: user.id,
+      startAt: '2030-01-07T10:00:00.000Z',
+      endAt: '2030-01-07T10:30:00.000Z',
+      status: 'completed',
+      notes: null,
+    }];
+  },
 };
 const origin='https://app.example.test';
 const server = createApp({store, allowedOrigin: origin, appointments, availabilityLimiter}).listen(0,'127.0.0.1');
@@ -60,6 +72,23 @@ test('agenda requires session and preserves service authorization',async()=>{
   assert.deepEqual(await forbidden.json(),{code:'forbidden'});
   assert.equal(forbidden.headers.get('cache-control'),'no-store');
   assert.equal(recorded?.actorId,user.id);
+});
+
+test('agenda JSON uses camelCase appointment fields including completed',async()=>{
+  const url='/api/appointments/agenda?businessId=b&professionalId=p&from=2030-01-07T00:00:00.000Z&to=2030-01-14T00:00:00.000Z';
+  const response=await fetch(base+url,{headers:{cookie}});
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.deepEqual(body,[{
+    id:'00000000-0000-4000-8000-000000000008',
+    serviceId:'00000000-0000-4000-8000-000000000004',
+    customerUserId:user.id,
+    startAt:'2030-01-07T10:00:00.000Z',
+    endAt:'2030-01-07T10:30:00.000Z',
+    status:'completed',
+    notes:null,
+  }]);
+  assert.equal(Object.keys(body[0]).some(key=>key.includes('_')),false);
 });
 
 test('customer appointments require a session and derive identity from that session', async () => {

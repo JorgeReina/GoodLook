@@ -234,7 +234,7 @@ Al leer, si `endAt` < ahora y la cita no está cancelada, `status` es `completed
 
 El piloto responde `201` con la cita. Un solape o una oferta ilocalizable usa `{ "code": "conflict" }` o `{ "code": "unavailable" }`. El producto traduce esos dos resultados a `409` `{ "code": "slot_unavailable" }`. Una reserva nueva de producto responde `201`; el reintento idéntico responde `200`.
 
-`GET /api/appointments/agenda` devuelve las columnas de la consulta (`id`, `service_id`, `customer_user_id`, `start_at`, `end_at`, `status`, `notes`). El resto de citas usa camelCase. Unificar esos nombres sería un cambio de código, no de esta documentación. La semana de producto usa `weekStart` (un lunes `YYYY-MM-DD`) y devuelve horario, cierres y citas. `GET /api/me/bookings` pagina con un `cursor` opaco.
+`GET /api/appointments/agenda` devuelve `id`, `serviceId`, `customerUserId`, `startAt`, `endAt`, `status` y `notes` (camelCase, como el resto de citas). La semana de producto usa `weekStart` (un lunes `YYYY-MM-DD`) y devuelve horario, cierres y citas. `GET /api/me/bookings` pagina con un `cursor` opaco.
 
 El protocolo largo y las pruebas de carrera están en [`docs/migracion/RESERVAS.md`](../docs/migracion/RESERVAS.md) y en [`src/appointments/README.md`](src/appointments/README.md). Las invitaciones están en [`src/invitations/README.md`](src/invitations/README.md).
 
@@ -255,11 +255,12 @@ Los archivos MySQL están en `db/migrations`. Los de MariaDB, con su propia cola
 
 ## Pruebas y comprobación estática
 
-No hay ESLint. La comprobación de TypeScript es `npm run typecheck`. La especificación se valida con `npm run lint:openapi` (`@redocly/cli`, versión fijada). El mismo comando corre en CI, dentro del paso de build y pruebas de la API, antes de `npm test`.
+La comprobación de TypeScript es `npm run typecheck`. ESLint cubre el TypeScript de la API en `src/` con `npm run lint` (configuración plana en `eslint.config.js`, `eslint` y `typescript-eslint`). Un fallo de lint termina con código distinto de cero. Las excepciones acotadas (fuera de `src/`, `catch` vacíos de rollback, sin reglas type-checked) están documentadas en ese archivo. La especificación se valida con `npm run lint:openapi` (`@redocly/cli`, versión fijada). `lint` y `lint:openapi` corren en CI, dentro del paso de build y pruebas de la API, antes de `npm test`.
 
 Desde `backend-node`, con las dependencias de `npm ci`:
 
 ```bash
+npm run lint
 npm test
 npm run typecheck
 npm run build
@@ -285,6 +286,8 @@ La parte de API, en `backend-node`, hace:
 
 ```bash
 npm ci --no-audit --no-fund
+npm run lint
+npm run lint:openapi
 npm run build
 npm test
 node --test db/tests/*.test.mjs

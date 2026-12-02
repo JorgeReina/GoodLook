@@ -44,6 +44,11 @@ function parseUtc(value: string): number {
   return number;
 }
 function dbTime(value: number): string { return new Date(value).toISOString().replace('T', ' ').replace('Z', ''); }
+function utcFromDatabase(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value.replace(' ', 'T') + 'Z');
+  if (!Number.isFinite(date.valueOf())) throw new Error('Invalid database timestamp');
+  return date.toISOString();
+}
 function rows<T>(result: [unknown, unknown]): T[] {
   if (!Array.isArray(result[0])) throw new Error('Expected database rows');
   return result[0] as T[];
@@ -179,8 +184,14 @@ export async function listProfessionalAgenda(pool: AppointmentPool, input: Agend
     if (!membership.length || !['owner','admin','professional'].includes(membership[0].role)) throw new AppointmentError('forbidden','Forbidden');
     const professional = rows<{user_id:string|null}>(await c.query('SELECT user_id FROM professionals WHERE business_id = ? AND id = ? LOCK IN SHARE MODE', [input.businessId,input.professionalId]));
     if (!professional.length || (membership[0].role === 'professional' && professional[0].user_id !== input.actorId)) throw new AppointmentError('forbidden','Forbidden');
-    return rows<Record<string,unknown> & {status:string; end_at: Date | string}>(await c.query('SELECT id, service_id, customer_user_id, start_at, end_at, status, notes FROM appointments WHERE business_id = ? AND professional_id = ? AND start_at < ? AND end_at > ? ORDER BY start_at, id', [input.businessId,input.professionalId,dbTime(to),dbTime(from)])).map(row => ({
-      ...row, status: effectiveAppointmentStatus(row.status, row.end_at, now),
+    return rows<ProfessionalAgendaRow>(await c.query('SELECT id, service_id, customer_user_id, start_at, end_at, status, notes FROM appointments WHERE business_id = ? AND professional_id = ? AND start_at < ? AND end_at > ? ORDER BY start_at, id', [input.businessId,input.professionalId,dbTime(to),dbTime(from)])).map(row => ({
+      id: row.id,
+      serviceId: row.service_id,
+      customerUserId: row.customer_user_id,
+      startAt: utcFromDatabase(row.start_at),
+      endAt: utcFromDatabase(row.end_at),
+      status: effectiveAppointmentStatus(row.status, row.end_at, now),
+      notes: row.notes,
     }));
   });
 }
@@ -227,14 +238,13 @@ export async function cancelAppointment(pool: AppointmentPool, input: CancelInpu
 }
 
 interface CustomerAgendaInput { actorId: string; from: string; to: string; }
+interface ProfessionalAgendaRow {
+  id: string; service_id: string; customer_user_id: string;
+  start_at: Date | string; end_at: Date | string; status: string; notes: string | null;
+}
 interface CustomerAppointmentRow {
   id: string; business_id: string; professional_id: string; service_id: string;
   start_at: Date | string; end_at: Date | string; status: string; price_cents: number; currency: string;
-}
-function utcFromDatabase(value: Date | string): string {
-  const date = value instanceof Date ? value : new Date(value.replace(' ', 'T') + 'Z');
-  if (!Number.isFinite(date.valueOf())) throw new Error('Invalid database timestamp');
-  return date.toISOString();
 }
 
 /** Lists only the authenticated customer's appointments; timestamps are UTC. Completed rows are omitted. */
