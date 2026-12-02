@@ -2,6 +2,7 @@ import { Location } from '@angular/common';
 import { Component, Injectable, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { apiErrorCode } from '../api/api-error';
 import { SessionService } from '../session.service';
 import { StatusMessage } from '../shared/status-message';
 import { ManagementApi } from './management-api';
@@ -67,8 +68,10 @@ export class InvitationPage {
       this.invitation.token.set('');
       this.accepted.set(true);
       await firstValueFrom(this.session.refresh());
-    } catch {
-      this.error.set('No se pudo aceptar la invitación. Comprueba que aún esté vigente o solicita otro enlace.');
+    } catch (error) {
+      this.error.set(apiErrorCode(error) === 'unavailable'
+        ? 'La invitación no es válida o ha caducado'
+        : 'No se pudo aceptar la invitación. Comprueba que aún esté vigente o solicita otro enlace.');
     } finally { this.busy.set(false); }
   }
 }
