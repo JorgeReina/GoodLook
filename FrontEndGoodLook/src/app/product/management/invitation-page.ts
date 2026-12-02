@@ -70,7 +70,7 @@ export class InvitationPage {
       await firstValueFrom(this.session.refresh());
     } catch (error) {
       this.error.set(apiErrorCode(error) === 'unavailable'
-        ? 'La invitación no es válida o ha caducado'
+        ? 'La invitación no es válida o ha caducado.'
         : 'No se pudo aceptar la invitación. Comprueba que aún esté vigente o solicita otro enlace.');
     } finally { this.busy.set(false); }
   }

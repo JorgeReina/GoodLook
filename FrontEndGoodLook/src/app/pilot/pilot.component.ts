@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { lastValueFrom } from 'rxjs';
 import { apiErrorCode } from '../product/api/api-error';
 import { PilotApiService, type PilotAppointment, type PilotAvailability, type PilotBusiness, type PilotProfessional, type PilotService, type PilotUser } from './pilot-api.service';
@@ -13,6 +14,10 @@ function authFailureMessage(code: string, fallback: string): string {
   if (code === 'unavailable') return 'El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.';
   if (code === 'request_too_large') return 'La solicitud es demasiado grande. Reduce el contenido e inténtalo de nuevo.';
   return fallback;
+}
+
+function httpStatus(error: unknown): number {
+  return error instanceof HttpErrorResponse ? error.status : 0;
 }
 
 @Component({selector:'app-pilot', standalone:true, imports:[CommonModule, FormsModule], templateUrl:'./pilot.component.html'})
@@ -105,7 +110,7 @@ export class PilotComponent implements OnInit {
     } catch (error) {
       if (request === this.availabilityRequest) {
         const code = apiErrorCode(error);
-        this.error = code === 'unavailable'
+        this.error = httpStatus(error) === 422 && code === 'unavailable'
           ? 'Este profesional no ofrece ese servicio o no está disponible.'
           : code === 'rate_limited'
             ? 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
@@ -127,12 +132,13 @@ export class PilotComponent implements OnInit {
     try {
       await lastValueFrom(this.api.createAppointment({businessId:this.businessId, professionalId:this.professionalId, serviceId:this.serviceId, startAt:this.selectedSlot, notes:this.notes || null}));
       this.message = 'Reserva confirmada.'; this.notes = ''; this.clearAvailability();
-    }     catch (error) {
+    } catch (error) {
       const code = apiErrorCode(error);
-      if (code === 'conflict' || code === 'slot_unavailable' || code === 'offer_changed' || code === 'unavailable') this.clearAvailability();
+      const offerUnavailable = httpStatus(error) === 422 && code === 'unavailable';
+      if (code === 'conflict' || code === 'slot_unavailable' || code === 'offer_changed' || offerUnavailable) this.clearAvailability();
       this.error = code === 'conflict' || code === 'slot_unavailable' || code === 'offer_changed'
         ? 'Ese horario acaba de ocuparse. Vuelve a consultar los horarios.'
-        : code === 'unavailable'
+        : offerUnavailable
           ? 'El servicio o el horario no están disponibles para ese profesional.'
           : code === 'unauthenticated'
             ? 'Tu sesión ha caducado. Inicia sesión de nuevo.'

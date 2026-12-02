@@ -91,6 +91,19 @@ describe('Pilot availability', () => {
     expect(component.availability?.slots.length).toBe(1);
     expect(component.loadingAvailability).toBeFalse();
   });
+  it('distinguishes a 422 unavailable offer from a 503 outage', async () => {
+    api.availability.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 422, error: { code: 'unavailable' },
+    })));
+    await component.loadAvailability();
+    expect(component.error).toContain('no ofrece ese servicio');
+    api.availability.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 503, error: { code: 'unavailable' },
+    })));
+    await component.loadAvailability();
+    expect(component.error).toContain('consultar los horarios');
+    expect(component.error).not.toContain('no ofrece ese servicio');
+  });
   it('only books a returned future slot and invalidates it after conflict', async () => {
     const startAt = new Date(Date.now() + 3600000).toISOString();
     component.availability = {timezone:'UTC', slots:[{startAt,endAt:new Date(Date.now()+5400000).toISOString()}]};
