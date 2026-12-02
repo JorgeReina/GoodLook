@@ -722,7 +722,7 @@ paths:
       description: |
         Owner, admin o el profesional del perfil. Incluye citas `completed`
         con `status: completed`. No hay filtro `?status=`. La respuesta usa
-        los nombres de columna SQL, no camelCase.
+        camelCase, como el resto de la API de citas.
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: '#/components/parameters/BusinessIdQuery' }
@@ -735,7 +735,7 @@ paths:
       responses:
         '413': { $ref: '#/components/responses/RequestTooLarge' }
         '200':
-          description: Filas solapadas con el intervalo.
+          description: Filas solapadas con el intervalo, en camelCase.
           content:
             application/json:
               schema:
@@ -1734,14 +1734,14 @@ components:
         currency: { type: string }
     PilotAgendaRow:
       type: object
-      description: Nombres de columna SQL, distintos del camelCase de las otras citas.
-      required: [id, service_id, customer_user_id, start_at, end_at, status]
+      description: Mismos nombres camelCase que el resto de citas para los mismos conceptos.
+      required: [id, serviceId, customerUserId, startAt, endAt, status, notes]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
-        service_id: { $ref: '#/components/schemas/Uuid' }
-        customer_user_id: { $ref: '#/components/schemas/Uuid' }
-        start_at: { type: string }
-        end_at: { type: string }
+        serviceId: { $ref: '#/components/schemas/Uuid' }
+        customerUserId: { $ref: '#/components/schemas/Uuid' }
+        startAt: { $ref: '#/components/schemas/UtcTimestamp' }
+        endAt: { $ref: '#/components/schemas/UtcTimestamp' }
         status: { $ref: '#/components/schemas/AppointmentStatus' }
         notes: { type: string, nullable: true }
     AppointmentStatus:

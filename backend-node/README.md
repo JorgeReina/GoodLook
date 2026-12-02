@@ -234,7 +234,7 @@ Al leer, si `endAt` < ahora y la cita no está cancelada, `status` es `completed
 
 El piloto responde `201` con la cita. Un solape o una oferta ilocalizable usa `{ "error": "conflict" }` o `{ "error": "unavailable" }`. El producto traduce esos dos resultados a `409` `{ "code": "slot_unavailable" }`. Una reserva nueva de producto responde `201`; el reintento idéntico responde `200`.
 
-`GET /api/appointments/agenda` devuelve las columnas de la consulta (`id`, `service_id`, `customer_user_id`, `start_at`, `end_at`, `status`, `notes`). El resto de citas usa camelCase. Unificar esos nombres sería un cambio de código, no de esta documentación. La semana de producto usa `weekStart` (un lunes `YYYY-MM-DD`) y devuelve horario, cierres y citas. `GET /api/me/bookings` pagina con un `cursor` opaco.
+`GET /api/appointments/agenda` devuelve `id`, `serviceId`, `customerUserId`, `startAt`, `endAt`, `status` y `notes` (camelCase, como el resto de citas). La semana de producto usa `weekStart` (un lunes `YYYY-MM-DD`) y devuelve horario, cierres y citas. `GET /api/me/bookings` pagina con un `cursor` opaco.
 
 El protocolo largo y las pruebas de carrera están en [`docs/migracion/RESERVAS.md`](../docs/migracion/RESERVAS.md) y en [`src/appointments/README.md`](src/appointments/README.md). Las invitaciones están en [`src/invitations/README.md`](src/invitations/README.md).
 
