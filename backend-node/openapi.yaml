@@ -18,9 +18,13 @@ info:
     `/api/businesses`. El producto usa `/api/catalog`, `/api/bookings`,
     `/api/me`, `/api/agenda` y `/api/manage`.
 
-    Cualquier petición con cuerpo puede responder `400` `{ "error": "Invalid JSON" }`
-    o `413` `{ "error": "Request too large" }` (límite 32 KiB) antes de llegar
-    a la ruta. Esas respuestas están repetidas en cada operación.
+    Los errores de la API usan un único cuerpo `{ "code": string, "message"?:
+    string, "details"?: unknown }`. `code` es un identificador estable en
+    snake_case. Cualquier petición con cuerpo puede responder `400`
+    `{ "code": "invalid_input" }` si el JSON es ilegible, o `413`
+    `{ "code": "request_too_large" }` (límite 32 KiB) antes de llegar a la
+    ruta. Esas respuestas están repetidas en cada operación. Una ruta
+    desconocida responde `404` `{ "code": "not_found" }`.
 servers:
   - url: http://127.0.0.1:3000
     description: Proceso local. El puerto es `PORT` y por defecto es 3000.
@@ -90,10 +94,10 @@ paths:
         '400': { $ref: '#/components/responses/ErrorInvalid' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
         '409':
-          description: El correo ya existe.
+          description: El correo ya existe. `code` es `account_already_exists`.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorText' }
+              schema: { $ref: '#/components/schemas/Error' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/UnavailableError' }
   /api/auth/login:
@@ -125,10 +129,10 @@ paths:
               schema: { $ref: '#/components/schemas/PublicUser' }
         '400': { $ref: '#/components/responses/ErrorInvalid' }
         '401':
-          description: Credenciales no válidas.
+          description: Credenciales no válidas. `code` es `invalid_credentials`.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorText' }
+              schema: { $ref: '#/components/schemas/Error' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/UnavailableError' }
@@ -146,7 +150,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicUser' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
   /api/auth/logout:
     post:
       tags: [auth]
@@ -220,7 +224,7 @@ paths:
                   timezone: { type: string }
                   isPublic: { type: boolean, enum: [false] }
         '400': { $ref: '#/components/responses/CatalogError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
   /api/businesses/visibility:
     put:
@@ -248,7 +252,7 @@ paths:
         '413': { $ref: '#/components/responses/RequestTooLarge' }
         '204': { description: Visibilidad actualizada. }
         '400': { $ref: '#/components/responses/CatalogError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
         '409': { $ref: '#/components/responses/ManagementConflict' }
   /api/services:
@@ -304,7 +308,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CatalogService' }
         '400': { $ref: '#/components/responses/CatalogError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/CatalogForbidden' }
   /api/services/assign:
     post:
@@ -328,7 +332,7 @@ paths:
         '413': { $ref: '#/components/responses/RequestTooLarge' }
         '204': { description: Asignación activa. }
         '400': { $ref: '#/components/responses/CatalogError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/CatalogForbidden' }
         '404': { $ref: '#/components/responses/CatalogError' }
   /api/schedules:
@@ -354,7 +358,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/WorkPeriod' }
         '400': { $ref: '#/components/responses/ScheduleInvalid' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/CatalogForbidden' }
         '404': { $ref: '#/components/responses/ScheduleNotFound' }
     put:
@@ -386,7 +390,7 @@ paths:
         '413': { $ref: '#/components/responses/RequestTooLarge' }
         '204': { description: Horario sustituido. }
         '400': { $ref: '#/components/responses/ScheduleInvalid' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/CatalogForbidden' }
         '404': { $ref: '#/components/responses/ScheduleNotFound' }
         '409': { $ref: '#/components/responses/ManagementConflict' }
@@ -417,7 +421,7 @@ paths:
           description: '`businessId` no es un UUID.'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorText' }
+              schema: { $ref: '#/components/schemas/Error' }
     post:
       tags: [catalogo-piloto]
       operationId: postApiProfessionals
@@ -452,8 +456,8 @@ paths:
           description: Entrada no válida.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorText' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
   /api/catalog/businesses:
     get:
@@ -502,27 +506,19 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PublicBusiness' }
         '400':
-          description: El id no es un UUID.
+          description: El id no es un UUID. `code` es `invalid_input`.
           headers:
             Cache-Control: { $ref: '#/components/headers/CatalogNoStore' }
           content:
             application/json:
-              schema:
-                type: object
-                required: [code]
-                properties:
-                  code: { type: string, enum: [invalid_input] }
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: No existe o no está publicado.
+          description: No existe o no está publicado. `code` es `not_found`.
           headers:
             Cache-Control: { $ref: '#/components/headers/CatalogNoStore' }
           content:
             application/json:
-              schema:
-                type: object
-                required: [code]
-                properties:
-                  code: { type: string, enum: [not_found] }
+              schema: { $ref: '#/components/schemas/Error' }
   /api/catalog/businesses/{id}/services:
     get:
       tags: [catalogo-publico]
@@ -629,15 +625,7 @@ paths:
         '400': { $ref: '#/components/responses/AppointmentError' }
         '422': { $ref: '#/components/responses/AppointmentError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
-        '503':
-          description: Limitador ausente o averiado.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [error]
-                properties:
-                  error: { type: string, enum: [Unavailable] }
+        '503': { $ref: '#/components/responses/UnavailableError' }
   /api/appointments/{id}/cancel:
     post:
       tags: [citas-piloto]
@@ -687,7 +675,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Appointment' }
         '400': { $ref: '#/components/responses/AppointmentError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
         '409': { $ref: '#/components/responses/AppointmentError' }
         '422': { $ref: '#/components/responses/AppointmentError' }
@@ -713,7 +701,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/CustomerAppointment' }
         '400': { $ref: '#/components/responses/AppointmentError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
   /api/appointments/agenda:
     get:
       tags: [citas-piloto]
@@ -742,7 +730,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/PilotAgendaRow' }
         '400': { $ref: '#/components/responses/AppointmentError' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/AppointmentError' }
   /api/bookings/{id}/cancel:
     post:
@@ -808,20 +796,12 @@ paths:
               schema: { $ref: '#/components/schemas/Appointment' }
         '400': { $ref: '#/components/responses/CodeInvalid' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403':
-          description: Origen distinto de `APP_ORIGIN`.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [code]
-                properties:
-                  code: { type: string, enum: [forbidden] }
+        '403': { $ref: '#/components/responses/CodeForbidden' }
         '409':
           description: Conflicto de hueco, oferta o clave.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BookingConflict' }
+              schema: { $ref: '#/components/schemas/Error' }
   /api/me/memberships:
     get:
       tags: [producto]
@@ -897,15 +877,7 @@ paths:
               schema: { $ref: '#/components/schemas/AgendaWeek' }
         '400': { $ref: '#/components/responses/CodeInvalid' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403':
-          description: La sesión no puede ver ese perfil.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [code]
-                properties:
-                  code: { type: string, enum: [forbidden] }
+        '403': { $ref: '#/components/responses/CodeForbidden' }
         '500': { $ref: '#/components/responses/InternalCode' }
   /api/manage/businesses:
     post:
@@ -1310,8 +1282,8 @@ paths:
           description: Entrada no válida.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorText' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
   /api/invitations/accept:
     post:
@@ -1336,8 +1308,8 @@ paths:
           description: Token con formato no válido.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorText' }
-        '401': { $ref: '#/components/responses/UnauthorizedError' }
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/ForbiddenOrigin' }
 components:
   securitySchemes:
@@ -1418,191 +1390,130 @@ components:
       schema: { type: string, enum: [no-store] }
   responses:
     ErrorInvalid:
-      description: Entrada no válida.
+      description: '`code` es `invalid_input`.'
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/ErrorText' }
-    UnauthorizedError:
-      description: Sin sesión.
-      content:
-        application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: [Unauthorized] }
+          schema: { $ref: '#/components/schemas/Error' }
     Unauthenticated:
-      description: Sin sesión.
+      description: '`code` es `unauthenticated`.'
       content:
         application/json:
-          schema:
-            type: object
-            required: [code]
-            properties:
-              code: { type: string, enum: [unauthenticated] }
+          schema: { $ref: '#/components/schemas/Error' }
     CancelError:
-      description: 'Identificador de cita no válido. `{ code, message? }`.'
+      description: 'Identificador de cita no válido. `{ code: invalid_input, message? }`.'
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+          schema: { $ref: '#/components/schemas/Error' }
     CancelUnauthenticated:
       description: 'Sin sesión. `{ code: unauthenticated }`.'
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+          schema: { $ref: '#/components/schemas/Error' }
     CancelForbidden:
       description: 'Origen distinto de `APP_ORIGIN`. `{ code: forbidden, message? }`.'
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+          schema: { $ref: '#/components/schemas/Error' }
     CancelNotFound:
       description: 'La cita no existe o no es del cliente. `{ code: not_found, message? }`.'
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+          schema: { $ref: '#/components/schemas/Error' }
     CancelNotCancellable:
       description: 'Ya pasó o ya estaba cancelada. `{ code: not_cancellable, message? }`.'
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/CancelErrorBody' }
+          schema: { $ref: '#/components/schemas/Error' }
     ForbiddenOrigin:
-      description: El origen no coincide con `APP_ORIGIN`.
+      description: '`code` es `forbidden`.'
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: ['Forbidden origin'] }
+          schema: { $ref: '#/components/schemas/Error' }
     InvalidJson:
-      description: El cuerpo no es JSON. El middleware lo rechaza antes de la ruta.
+      description: El cuerpo no es JSON. `code` es `invalid_input`.
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: ['Invalid JSON'] }
+          schema: { $ref: '#/components/schemas/Error' }
     RequestTooLarge:
-      description: El cuerpo supera 32 KiB.
+      description: El cuerpo supera 32 KiB. `code` es `request_too_large`.
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: ['Request too large'] }
+          schema: { $ref: '#/components/schemas/Error' }
     TooManyRequests:
-      description: Cupo del limitador agotado.
+      description: Cupo del limitador agotado. `code` es `rate_limited`.
       headers:
         Retry-After:
           schema: { type: integer, minimum: 1 }
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: ['Too many requests'] }
+          schema: { $ref: '#/components/schemas/Error' }
     UnavailableError:
-      description: El limitador no puede consultar la base.
+      description: Limitador ausente o averiado. `code` es `unavailable`.
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: ['Service unavailable'] }
+          schema: { $ref: '#/components/schemas/Error' }
     ScheduleInvalid:
       description: |
         Identificador que no es un UUID, o franja inválida en el `PUT`.
-        `catalog/routes.ts` responde `{ "error": "invalid" }`. En el proceso
-        real el `PUT` pasa por gestión y traduce `invalid_input` a ese mismo
-        `error`.
+        `code` es `invalid_input`.
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: [invalid] }
+          schema: { $ref: '#/components/schemas/Error' }
     ScheduleNotFound:
       description: |
         El profesional no existe o no está activo en ese negocio.
-        La ruta responde `{ "error": "not_found" }`, tanto si el error sale
-        de `CatalogError` como de `ManagementError`.
+        `code` es `not_found`.
       content:
         application/json:
-          schema:
-            type: object
-            required: [error]
-            properties:
-              error: { type: string, enum: [not_found] }
+          schema: { $ref: '#/components/schemas/Error' }
     CatalogError:
-      description: Error del catálogo de piloto. `error` es `invalid`, `forbidden` o `not_found`.
+      description: Error del catálogo de piloto. `code` es `invalid_input`, `forbidden` o `not_found`.
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/ErrorText' }
+          schema: { $ref: '#/components/schemas/Error' }
     CatalogForbidden:
-      description: Origen no permitido o rol insuficiente. El cuerpo usa `error`.
+      description: Origen no permitido o rol insuficiente. `code` es `forbidden`.
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/ErrorText' }
+          schema: { $ref: '#/components/schemas/Error' }
     AppointmentError:
       description: |
-        Cuerpo `{ "error": "<código>" }`. Códigos: `invalid` (400),
+        Cuerpo `{ "code": "<código>" }`. Códigos: `invalid_input` (400),
         `unavailable` (422), `conflict` (409), `forbidden` (403),
         `offer_changed` (409), `slot_unavailable` (409),
         `idempotency_conflict` (409).
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/ErrorText' }
+          schema: { $ref: '#/components/schemas/Error' }
     CodeInvalid:
-      description: Entrada no válida.
+      description: '`code` es `invalid_input`.'
       content:
         application/json:
-          schema:
-            type: object
-            required: [code]
-            properties:
-              code: { type: string, enum: [invalid_input] }
+          schema: { $ref: '#/components/schemas/Error' }
     CodeForbidden:
-      description: Sesión sin permiso, u origen distinto en una escritura.
+      description: '`code` es `forbidden`.'
       content:
         application/json:
-          schema:
-            type: object
-            required: [code]
-            properties:
-              code: { type: string, enum: [forbidden] }
+          schema: { $ref: '#/components/schemas/Error' }
     CodeNotFound:
-      description: Recurso inexistente o no publicado, según la ruta.
+      description: '`code` es `not_found`.'
       content:
         application/json:
-          schema:
-            type: object
-            required: [code]
-            properties:
-              code: { type: string, enum: [not_found] }
+          schema: { $ref: '#/components/schemas/Error' }
     InternalCode:
-      description: Fallo no clasificado de la ruta de producto.
+      description: '`code` es `internal_error`.'
       content:
         application/json:
-          schema:
-            type: object
-            required: [code]
-            properties:
-              code: { type: string, enum: [internal_error] }
+          schema: { $ref: '#/components/schemas/Error' }
     ManagementConflict:
       description: |
-        Conflicto de gestión. Puede ser `publication_incomplete`,
+        Conflicto de gestión. `code` puede ser `publication_incomplete`,
         `timezone_has_bookings` o `impact_confirmation_required`.
-        En el catálogo de piloto el campo se llama `error` y un
-        `invalid_input` de gestión se reescribe como `invalid`.
-        En `/api/manage` el campo se llama `code`.
+        Si hace falta confirmación, el cuerpo añade `affectedCount` e
+        `impactToken` al esquema Error.
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/ImpactBody' }
+          schema: { $ref: '#/components/schemas/Error' }
   schemas:
     Uuid:
       type: string
@@ -1611,11 +1522,17 @@ components:
       type: string
       description: Instante UTC con milisegundos, `YYYY-MM-DDTHH:mm:ss.sssZ`.
       example: '2030-01-07T09:00:00.000Z'
-    ErrorText:
+    Error:
       type: object
-      required: [error]
+      required: [code]
+      additionalProperties: true
       properties:
-        error: { type: string }
+        code:
+          type: string
+          description: Identificador estable en snake_case.
+        message:
+          type: string
+        details: {}
     PublicUser:
       type: object
       required: [id, email, displayName]
@@ -1750,22 +1667,6 @@ components:
       description: |
         `completed` se deriva al leer cuando `endAt` < ahora y la cita no
         está cancelada. No se persiste con una tarea programada.
-    CancelErrorBody:
-      type: object
-      required: [code]
-      properties:
-        code:
-          type: string
-          enum: [invalid_input, unauthenticated, forbidden, not_found, not_cancellable, unavailable]
-        message: { type: string }
-    BookingConflict:
-      type: object
-      required: [code]
-      properties:
-        code:
-          type: string
-          enum: [offer_changed, slot_unavailable, idempotency_conflict]
-        quote: { $ref: '#/components/schemas/Quote' }
     Membership:
       type: object
       required: [businessId, businessName, timezone, role, professionalId]
@@ -1915,10 +1816,3 @@ components:
         professionalId: { $ref: '#/components/schemas/Uuid' }
         startAt: { $ref: '#/components/schemas/UtcTimestamp' }
         endAt: { $ref: '#/components/schemas/UtcTimestamp' }
-    ImpactBody:
-      type: object
-      properties:
-        code: { type: string }
-        error: { type: string }
-        affectedCount: { type: integer }
-        impactToken: { type: string }

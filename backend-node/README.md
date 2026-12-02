@@ -89,7 +89,7 @@ La cookie se llama `goodlook_session`. Es `HttpOnly`, `Secure`, `SameSite=Strict
 | `GET /api/auth/me` | Sí | Devuelve el perfil de la cookie. `401` sin sesión. |
 | `POST /api/auth/logout` | Cookie opcional | Revoca la sesión si el token es válido y borra la cookie. `204`. |
 
-Las peticiones que no son `GET` exigen que `Origin` sea exactamente `APP_ORIGIN`. Si no, `403` con `{ "error": "Forbidden origin" }`. No hay CORS de orígenes cruzados: el navegador habla con el mismo origen y un proxy reenvía `/api`.
+Las peticiones que no son `GET` exigen que `Origin` sea exactamente `APP_ORIGIN`. Si no, `403` con `{ "code": "forbidden" }`. No hay CORS de orígenes cruzados: el navegador habla con el mismo origen y un proxy reenvía `/api`.
 
 El registro y el acceso comparten un limitador en MySQL (migración 004): 100 intentos por dirección de cliente y 10 por identidad, en ventanas fijas de 15 minutos. El exceso responde `429` con `Retry-After`. Si el limitador no puede usar la base o no hay una dirección de cliente fiable, responde `503` y no autentica. La clave es un HMAC; no se guardan el correo ni la IP en claro. El cupo por identidad sigue aplicándose además del cupo por IP: agotar la IP no crea contadores de otras cuentas, y agotar una cuenta no consume el cupo de otra. El limitador no frena por sí solo tráfico distribuido, y el cupo por identidad puede bloquear temporalmente una cuenta conocida.
 
@@ -143,7 +143,7 @@ Usa la misma `DATABASE_URL`, `APP_ORIGIN` y TLS que el servicio. Cada ejecución
 
 ## Recursos y rutas
 
-Con `npm start` quedan montadas todas las rutas de esta tabla. Las respuestas de negocio llevan `Cache-Control: no-store`, salvo `GET /health`. Un JSON ilegible responde `400` `{ "error": "Invalid JSON" }`. Un cuerpo mayor de 32 KiB responde `413`. Una ruta desconocida responde `404` `{ "error": "Not found" }`.
+Con `npm start` quedan montadas todas las rutas de esta tabla. Las respuestas de negocio llevan `Cache-Control: no-store`, salvo `GET /health`. Los errores usan `{ "code": string, "message"?: string, "details"?: unknown }`. Un JSON ilegible responde `400` `{ "code": "invalid_input" }`. Un cuerpo mayor de 32 KiB responde `413` `{ "code": "request_too_large" }`. Una ruta desconocida responde `404` `{ "code": "not_found" }`. Un fallo no clasificado responde `500` `{ "code": "internal_error" }`. El cupo de un limitador responde `429` `{ "code": "rate_limited" }` con `Retry-After`.
 
 Hay dos familias conviviendo. El piloto sigue usando el catálogo y las citas de `/api/appointments`. El producto usa `/api/catalog`, `/api/bookings`, `/api/me`, `/api/agenda` y `/api/manage`.
 
@@ -184,7 +184,7 @@ Hay dos familias conviviendo. El piloto sigue usando el catálogo y las citas de
 | `POST /api/invitations/accept` | Sí | Cuerpo: `{ "token" }`. Vincula la cuenta de la sesión. `204`. |
 | `DELETE /api/manage/businesses/:id/staff/:professionalId/invitation` | Sí | Revoca invitaciones vigentes. `204`. |
 
-Las escrituras de gestión y de reservas exigen `Origin`. Varias mutaciones que afectan a citas futuras responden `409` con `impact_confirmation_required`, `affectedCount` e `impactToken` hasta que se repite la petición con la cabecera `X-GoodLook-Impact` igual a ese token. Los códigos de gestión usan `{ "code": "..." }`. El catálogo de `/api/businesses` y `/api/services` usa `{ "error": "..." }`.
+Las escrituras de gestión y de reservas exigen `Origin`. Varias mutaciones que afectan a citas futuras responden `409` con `code` `impact_confirmation_required`, `affectedCount` e `impactToken` hasta que se repite la petición con la cabecera `X-GoodLook-Impact` igual a ese token. Todas las rutas de error, incluido el catálogo de `/api/businesses` y `/api/services`, usan `{ "code": "..." }`.
 
 Los UUID de ruta y de cuerpo aceptan mayúsculas y se normalizan. Los instantes de reserva y de cierre usan `YYYY-MM-DDTHH:mm:ss.sssZ`.
 
@@ -232,7 +232,7 @@ La cancelación del cliente abre la misma transacción `READ COMMITTED`, bloquea
 
 Al leer, si `endAt` < ahora y la cita no está cancelada, `status` es `completed`. El `GET /api/me/bookings` las excluye en SQL y el cursor pagina solo filas visibles. La agenda de negocio y peluquero las devuelve con `status: completed`. No hay `?status=`.
 
-El piloto responde `201` con la cita. Un solape o una oferta ilocalizable usa `{ "error": "conflict" }` o `{ "error": "unavailable" }`. El producto traduce esos dos resultados a `409` `{ "code": "slot_unavailable" }`. Una reserva nueva de producto responde `201`; el reintento idéntico responde `200`.
+El piloto responde `201` con la cita. Un solape o una oferta ilocalizable usa `{ "code": "conflict" }` o `{ "code": "unavailable" }`. El producto traduce esos dos resultados a `409` `{ "code": "slot_unavailable" }`. Una reserva nueva de producto responde `201`; el reintento idéntico responde `200`.
 
 `GET /api/appointments/agenda` devuelve las columnas de la consulta (`id`, `service_id`, `customer_user_id`, `start_at`, `end_at`, `status`, `notes`). El resto de citas usa camelCase. Unificar esos nombres sería un cambio de código, no de esta documentación. La semana de producto usa `weekStart` (un lunes `YYYY-MM-DD`) y devuelve horario, cierres y citas. `GET /api/me/bookings` pagina con un `cursor` opaco.
 
