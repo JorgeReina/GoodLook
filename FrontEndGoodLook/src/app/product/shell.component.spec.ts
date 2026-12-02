@@ -52,7 +52,7 @@ describe('Carcasa GoodLook', () => {
     const fixture = TestBed.createComponent(ShellComponent);
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne('/api/auth/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/me').flush({ code: 'unauthenticated' }, { status: 401, statusText: 'Unauthorized' });
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/acceso?modo=registro&retorno=%2Fmis-citas');
     fixture.detectChanges();

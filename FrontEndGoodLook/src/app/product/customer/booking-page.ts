@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map, type Subscription, switchMap } from 'rxjs';
+import { apiErrorCode, apiErrorProperty } from '../api/api-error';
 import type { PublicBusiness } from '../api/contracts';
 import { ProductConnection } from '../install/connection.service';
 import { SessionService } from '../session.service';
@@ -261,15 +262,15 @@ export class BookingPage {
       this.message.set('No pudimos comprobar si se confirmó la cita. Reintenta la misma solicitud antes de reservar otro hueco.');
       return;
     }
-    if (error.status === 401) {
+    const code = apiErrorCode(error);
+    if (error.status === 401 || code === 'unauthenticated') {
       this.session.expire();
       this.message.set('La sesión caducó. Inicia sesión con la misma cuenta para recuperar la solicitud.');
       return;
     }
 
     this.drafts.update({ attempt: null });
-    const code = error.error?.code;
-    const quote = error.error?.quote as Quote | undefined;
+    const quote = apiErrorProperty(error, 'quote') as Quote | undefined;
     if (code === 'offer_changed' && quote) {
       this.drafts.update({ quote });
       this.message.set('La oferta ha cambiado. Revisa el importe y la duración antes de confirmar.');
@@ -280,6 +281,10 @@ export class BookingPage {
     } else if (code === 'idempotency_conflict') {
       this.drafts.update({ slot: null });
       this.message.set('Esta solicitud ya se utilizó. Revisa Mis citas antes de confirmar otra reserva.');
+    } else if (code === 'rate_limited') {
+      this.message.set('Se han hecho demasiados intentos. Espera unos minutos.');
+    } else if (code === 'request_too_large') {
+      this.message.set('La solicitud es demasiado grande. Reduce las notas e inténtalo de nuevo.');
     } else {
       this.message.set('No pudimos reservar. Revisa los datos y vuelve a intentarlo.');
     }

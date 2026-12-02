@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, inject, Injector, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -7,6 +6,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, switchMap } from 'rxjs';
+import { apiErrorCode } from '../api/api-error';
 import { SessionService } from '../session.service';
 import { StatusMessage } from '../shared/status-message';
 import { internalReturn } from './return-url';
@@ -97,12 +97,15 @@ export class AccessPage {
   }
 
   private messageFor(error: unknown): string {
-    const status = error instanceof HttpErrorResponse ? error.status : 0;
-    switch (status) {
-      case 400: return 'Revisa el correo, la contraseña y los datos del formulario.';
-      case 401: return 'El correo o la contraseña no son correctos.';
-      case 409: return 'Ya existe una cuenta con ese correo. Prueba a iniciar sesión.';
-      case 429: return 'Se han hecho demasiados intentos. Espera unos minutos.';
+    switch (apiErrorCode(error)) {
+      case 'invalid_input': return 'Revisa el correo, la contraseña y los datos del formulario.';
+      case 'invalid_credentials':
+      case 'unauthenticated': return 'El correo o la contraseña no son correctos.';
+      case 'account_already_exists':
+      case 'conflict': return 'Ya existe una cuenta con ese correo. Prueba a iniciar sesión.';
+      case 'rate_limited': return 'Se han hecho demasiados intentos. Espera unos minutos.';
+      case 'request_too_large': return 'La solicitud es demasiado grande. Reduce el contenido e inténtalo de nuevo.';
+      case 'unavailable': return 'El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.';
       default: return 'No se pudo completar la solicitud. Comprueba la conexión y vuelve a intentarlo.';
     }
   }

@@ -40,7 +40,7 @@ describe('Producto: sesión y espacios', () => {
   it('redirecciona al visitante al acceso y guarda la ruta privada original', async () => {
     const navigation = router.navigateByUrl('/mis-citas');
     await new Promise(resolve => setTimeout(resolve, 0));
-    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/me').flush({ code: 'unauthenticated' }, { status: 401, statusText: 'Unauthorized' });
     await navigation;
     const url = router.parseUrl(router.url);
     expect(url.root.children['primary'].segments[0].path).toBe('acceso');
@@ -86,7 +86,7 @@ describe('Producto: sesión y espacios', () => {
     await restore([{ ...access, role: 'owner', professionalId: 'profile' }]);
     await router.navigateByUrl('/gestion');
     const result = firstValueFrom(TestBed.inject(HttpClient).get('/api/me/bookings')).catch(() => undefined);
-    http.expectOne('/api/me/bookings').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/me/bookings').flush({ code: 'unauthenticated' }, { status: 401, statusText: 'Unauthorized' });
     await result;
     expect(session.user()).toBeNull();
     expect(session.memberships()).toEqual([]);
