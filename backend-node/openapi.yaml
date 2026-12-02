@@ -1774,7 +1774,7 @@ components:
         businessName: { type: string }
         timezone: { type: string }
         role: { type: string, enum: [owner, admin, professional] }
-        professionalId: { $ref: '#/components/schemas/Uuid', nullable: true }
+        professionalId: { type: string, format: uuid, nullable: true }
     BookingPageItem:
       type: object
       required: [id, businessId, businessName, timezone, professionalId, professionalName, serviceId, serviceName, status, priceCents, currency, startAt, endAt, durationMinutes]

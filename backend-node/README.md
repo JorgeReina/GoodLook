@@ -255,7 +255,7 @@ Los archivos MySQL están en `db/migrations`. Los de MariaDB, con su propia cola
 
 ## Pruebas y comprobación estática
 
-La comprobación de TypeScript es `npm run typecheck`. ESLint cubre el TypeScript de la API en `src/` con `npm run lint` (configuración plana en `eslint.config.js`, `eslint` y `typescript-eslint`). Un fallo de lint termina con código distinto de cero. Las excepciones acotadas (fuera de `src/`, `catch` vacíos de rollback, sin reglas type-checked) están documentadas en ese archivo. La especificación se valida con `npm run lint:openapi` (`@redocly/cli`, versión fijada). `lint` y `lint:openapi` corren en CI, dentro del paso de build y pruebas de la API, antes de `npm test`.
+La comprobación de TypeScript es `npm run typecheck`. ESLint cubre el TypeScript de la API en `src/` con `npm run lint` (configuración plana en `eslint.config.js`, `eslint` y `typescript-eslint`). Un fallo de lint termina con código distinto de cero. Las excepciones acotadas (fuera de `src/`, `catch` vacíos de rollback, sin reglas type-checked) están documentadas en ese archivo. La especificación se valida con `npm run lint:openapi` (`@redocly/cli` 2.x, versión fijada). `lint` y `lint:openapi` corren en CI, dentro del paso de build y pruebas de la API, antes de `npm test`.
 
 Desde `backend-node`, con las dependencias de `npm ci`:
 
