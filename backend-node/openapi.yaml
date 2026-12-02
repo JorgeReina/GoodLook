@@ -1735,7 +1735,7 @@ components:
     PilotAgendaRow:
       type: object
       description: Mismos nombres camelCase que el resto de citas para los mismos conceptos.
-      required: [id, serviceId, customerUserId, startAt, endAt, status]
+      required: [id, serviceId, customerUserId, startAt, endAt, status, notes]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         serviceId: { $ref: '#/components/schemas/Uuid' }
