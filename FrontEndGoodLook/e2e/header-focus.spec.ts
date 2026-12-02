@@ -47,12 +47,12 @@ async function expectNoRingAfterMouseClick(target: Locator) {
 
 async function expectRingWhileHoldingSpace(page: Page, target: Locator) {
   await target.evaluate(element => {
-    element.addEventListener('keydown', event => {
-      if (event.key === ' ') event.preventDefault();
-    }, { capture: true });
+    element.closest('form')?.addEventListener('submit', event => event.preventDefault(), { capture: true });
   });
+  expect(await target.evaluate(element => element.matches(':active'))).toBe(false);
   await page.keyboard.down(' ');
   try {
+    expect(await target.evaluate(element => element.matches(':active'))).toBe(true);
     expect(await focusRing(target)).toEqual(keyboardRing);
   } finally {
     await page.keyboard.up(' ');
