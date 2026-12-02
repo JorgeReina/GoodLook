@@ -10,8 +10,9 @@
  * ejecuta TypeScript estricto con `npm run typecheck`. Esas reglas marcarían
  * `req.body` de Express (`any`) en casi todas las rutas sin añadir seguridad.
  *
- * Excepción de regla: `no-empty` permite `catch` vacíos. En los almacenes MySQL
- * se ignora un rollback fallido para re-lanzar el error original de la transacción.
+ * Excepción de regla: `no-empty` permite `catch` vacíos. En las transacciones
+ * MySQL (almacenes, rate limits y disponibilidad pública) se ignora un rollback
+ * fallido para re-lanzar el error original de la transacción.
  */
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
