@@ -49,8 +49,12 @@ const payload={businessId:'b',professionalId:'p',serviceId:'s',startAt:'2030-01-
 const post=(session?:string,from?:string)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json',...(from?{origin:from}:{}),...(session?{cookie:session}:{})},body:JSON.stringify(payload)});
 
 test('booking requires a valid session and correct origin',async()=>{
-  assert.equal((await post(undefined,origin)).status,401);
-  assert.equal((await post(cookie,'https://evil.example')).status,403);
+  const unauthenticated=await post(undefined,origin);
+  assert.equal(unauthenticated.status,401);
+  assert.deepEqual(await unauthenticated.json(),{code:'unauthenticated'});
+  const forbidden=await post(cookie,'https://evil.example');
+  assert.equal(forbidden.status,403);
+  assert.deepEqual(await forbidden.json(),{code:'forbidden'});
   assert.equal((await post(cookie)).status,403);
 });
 test('booking derives actor from session, ignores untrusted actorId',async()=>{
@@ -60,9 +64,12 @@ test('booking derives actor from session, ignores untrusted actorId',async()=>{
 });
 test('agenda requires session and preserves service authorization',async()=>{
   const url='/api/appointments/agenda?businessId=b&professionalId=forbidden&from=a&to=b';
-  assert.equal((await fetch(base+url)).status,401);
+  const unauthenticated=await fetch(base+url);
+  assert.equal(unauthenticated.status,401);
+  assert.deepEqual(await unauthenticated.json(),{code:'unauthenticated'});
   const forbidden = await fetch(base+url,{headers:{cookie}});
   assert.equal(forbidden.status,403);
+  assert.deepEqual(await forbidden.json(),{code:'forbidden'});
   assert.equal(forbidden.headers.get('cache-control'),'no-store');
   assert.equal(recorded?.actorId,user.id);
 });
@@ -86,7 +93,9 @@ test('agenda JSON uses camelCase appointment fields including completed',async()
 
 test('customer appointments require a session and derive identity from that session', async () => {
   const range='?from=2030-01-01T00%3A00%3A00.000Z&to=2030-02-01T00%3A00%3A00.000Z&actorId=attacker';
-  assert.equal((await fetch(base+path+'/me'+range)).status,401);
+  const unauthenticated=await fetch(base+path+'/me'+range);
+  assert.equal(unauthenticated.status,401);
+  assert.deepEqual(await unauthenticated.json(),{code:'unauthenticated'});
   const response=await fetch(base+path+'/me'+range,{headers:{cookie}});
   assert.equal(response.status,200);
   assert.equal(response.headers.get('cache-control'),'no-store');
@@ -108,8 +117,10 @@ test('availability rate limit is shared and uses socket IP, fails closed on stor
   rateMode='deny';
   let response=await fetch(base+path+'/availability?foo=bar',{headers:{'x-forwarded-for':'192.0.2.5'}});
   assert.equal(response.status,429);assert.equal(response.headers.get('retry-after'),'23');
+  assert.deepEqual(await response.json(),{code:'rate_limited'});
   assert.notEqual(seenIp,'192.0.2.5');assert.ok(seenIp);
   rateMode='error';response=await fetch(base+path+'/availability');assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{code:'unavailable'});
   rateMode='allow';
 });
 
@@ -134,9 +145,31 @@ test('pilot cancel returns not_found and not_cancellable with code and message',
   assert.deepEqual(await blocked.json(),{code:'not_cancellable',message:'Appointment is not cancellable'});
 });
 
+test('pilot booking maps AppointmentError invalid to invalid_input',async()=>{
+  const original=appointments.create;
+  appointments.create=async()=>{throw new AppointmentError('invalid','bad start');};
+  try {
+    const response=await post(cookie,origin);
+    assert.equal(response.status,400);
+    assert.deepEqual(await response.json(),{code:'invalid_input'});
+  } finally { appointments.create=original; }
+});
+
+test('unclassified appointment failures return internal_error without leaking details',async()=>{
+  const original=appointments.create;
+  appointments.create=async()=>{throw new Error('private db secret');};
+  try {
+    const response=await post(cookie,origin);
+    assert.equal(response.status,500);
+    const text=await response.text();
+    assert.doesNotMatch(text,/private db secret|stack/i);
+    assert.deepEqual(JSON.parse(text),{code:'internal_error'});
+  } finally { appointments.create=original; }
+});
+
 test('availability is unavailable if a shared limiter is not configured',async()=>{
  const srv=createApp({store,allowedOrigin:origin,appointments}).listen(0,'127.0.0.1');
  await new Promise<void>((resolve,reject)=>{srv.once('listening',resolve);srv.once('error',reject)});
- try { const response=await fetch(`http://127.0.0.1:${(srv.address() as AddressInfo).port}${path}/availability`);assert.equal(response.status,503); }
+ try { const response=await fetch(`http://127.0.0.1:${(srv.address() as AddressInfo).port}${path}/availability`);assert.equal(response.status,503);assert.deepEqual(await response.json(),{code:'unavailable'}); }
  finally {await new Promise<void>((resolve,reject)=>srv.close(e=>e?reject(e):resolve()));}
 });

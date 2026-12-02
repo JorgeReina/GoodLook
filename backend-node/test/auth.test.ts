@@ -35,18 +35,22 @@ const post = (path: string, body: unknown, cookie?: string, requestOrigin = orig
 test('registration validates inputs, normalizes email and never exposes password hash', async () => {
   let r = await post('/api/auth/register', { email:'bad', password:'short', displayName:'X' });
   assert.equal(r.status, 400);
+  assert.deepEqual(await r.json(), {code:'invalid_input'});
   r = await post('/api/auth/register', { email:'User@Example.com', password:'long enough secret', displayName:'Example' });
   assert.equal(r.status, 201);
   const data = await r.json();
   assert.equal(data.email, 'user@example.com');
   assert.equal('passwordHash' in data, false);
   assert.notEqual(store.users[0].passwordHash, 'long enough secret');
-  assert.equal((await post('/api/auth/register', { email:'user@example.com', password:'long enough secret', displayName:'Example' })).status, 409);
+  r = await post('/api/auth/register', { email:'user@example.com', password:'long enough secret', displayName:'Example' });
+  assert.equal(r.status, 409);
+  assert.deepEqual(await r.json(), {code:'account_already_exists'});
 });
 
 test('login rejects bad credentials; secure session enables me and logout revokes it', async () => {
   let r = await post('/api/auth/login', { email:'user@example.com', password:'wrong password' });
   assert.equal(r.status, 401);
+  assert.deepEqual(await r.json(), {code:'invalid_credentials'});
   r = await post('/api/auth/login', { email:'user@example.com', password:'long enough secret' });
   assert.equal(r.status, 200);
   const cookie = r.headers.get('set-cookie')!;
@@ -61,8 +65,12 @@ test('login rejects bad credentials; secure session enables me and logout revoke
 });
 
 test('mutation requests from other origins are rejected and invalid cookies do not authenticate', async () => {
-  assert.equal((await post('/api/auth/login', {email:'user@example.com',password:'long enough secret'}, undefined, 'https://evil.example')).status, 403);
-  assert.equal((await fetch(base + '/api/auth/me', {headers:{cookie:'goodlook_session=not-a-token'}})).status, 401);
+  const forbidden = await post('/api/auth/login', {email:'user@example.com',password:'long enough secret'}, undefined, 'https://evil.example');
+  assert.equal(forbidden.status, 403);
+  assert.deepEqual(await forbidden.json(), {code:'forbidden'});
+  const unauthenticated = await fetch(base + '/api/auth/me', {headers:{cookie:'goodlook_session=not-a-token'}});
+  assert.equal(unauthenticated.status, 401);
+  assert.deepEqual(await unauthenticated.json(), {code:'unauthenticated'});
 });
 
 test('missing Origin is denied for mutations', async () => {
@@ -80,7 +88,7 @@ test('expired sessions cannot identify a user', async () => {
 test('oversize JSON is rejected without reflecting its contents', async () => {
   const r = await post('/api/auth/register', { email:'user@example.com', password:'secret'.repeat(7000), displayName:'A' });
   assert.equal(r.status, 413);
-  assert.deepEqual(await r.json(), {error:'Request too large'});
+  assert.deepEqual(await r.json(), {code:'request_too_large'});
 });
 
 test('unknown accounts and wrong passwords return the same response', async () => {
@@ -88,5 +96,6 @@ test('unknown accounts and wrong passwords return the same response', async () =
   const wrong = await post('/api/auth/login', {email:'user@example.com',password:'incorrect password'});
   assert.equal(missing.status, 401);
   assert.equal(wrong.status, 401);
-  assert.deepEqual(await missing.json(), await wrong.json());
+  assert.deepEqual(await missing.json(), {code:'invalid_credentials'});
+  assert.deepEqual(await wrong.json(), {code:'invalid_credentials'});
 });

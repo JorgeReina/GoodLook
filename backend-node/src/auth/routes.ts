@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import type { AuthStore, User } from './store.js';
 import type { AuthRateLimiter } from './rate-limit.js';
 import { clientAddress } from '../client-address.js';
+import { sendError } from '../http/api-error.js';
 const scrypt = promisify(scryptCallback);
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 const publicUser = (u: User) => ({ id: u.id, email: u.email, displayName: u.displayName });
@@ -38,33 +39,33 @@ export function authRoutes(store: AuthStore, allowedOrigin: string, limiter?: Au
   const router = Router();
   router.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   router.use((req, res, next) => {
-    if (req.method !== 'GET' && req.headers.origin !== allowedOrigin) { res.status(403).json({ error: 'Forbidden origin' }); return; }
+    if (req.method !== 'GET' && req.headers.origin !== allowedOrigin) { sendError(res, 403, 'forbidden'); return; }
     next();
   });
   router.use(['/register','/login'], async (req,res,next) => {
     if (req.method !== 'POST') { next(); return; }
-    if (!limiter) { res.status(503).json({error:'Service unavailable'}); return; }
+    if (!limiter) { sendError(res, 503, 'unavailable'); return; }
     try {
       const address = clientAddress(req);
-      if (!address) { res.status(503).json({error:'Service unavailable'}); return; }
+      if (!address) { sendError(res, 503, 'unavailable'); return; }
       const result = await limiter.check(address, req.body?.email);
-      if (!result.allowed) {res.setHeader('Retry-After',String(Math.max(1,Math.ceil(result.retryAfter))));res.status(429).json({error:'Too many requests'});return;}
+      if (!result.allowed) {res.setHeader('Retry-After',String(Math.max(1,Math.ceil(result.retryAfter))));sendError(res, 429, 'rate_limited');return;}
       next();
-    } catch {res.status(503).json({error:'Service unavailable'});}
+    } catch {sendError(res, 503, 'unavailable');}
   });
   router.post('/register', async (req, res) => {
     const { email, password, displayName } = req.body ?? {};
-    if (!validEmail(email) || !validPassword(password) || typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 120) { res.status(400).json({error:'Invalid input'}); return; }
+    if (!validEmail(email) || !validPassword(password) || typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 120) { sendError(res, 400, 'invalid_input'); return; }
     const user: User = { id: randomUUID(), email: email.toLowerCase(), displayName: displayName.trim(), passwordHash: await hashPassword(password) };
-    if (!await store.createUser(user)) { res.status(409).json({error:'Account already exists'}); return; }
+    if (!await store.createUser(user)) { sendError(res, 409, 'account_already_exists'); return; }
     res.status(201).json(publicUser(user));
   });
   router.post('/login', async (req, res) => {
     const { email, password } = req.body ?? {};
-    if (!validEmail(email) || !validPassword(password)) { res.status(400).json({error:'Invalid input'}); return; }
+    if (!validEmail(email) || !validPassword(password)) { sendError(res, 400, 'invalid_input'); return; }
     const user = await store.findUserByEmail(email.toLowerCase());
     const passwordMatches = await checkPassword(password, user?.passwordHash ?? dummyHash);
-    if (!user || !passwordMatches) { res.status(401).json({error:'Invalid credentials'}); return; }
+    if (!user || !passwordMatches) { sendError(res, 401, 'invalid_credentials'); return; }
     const token = randomBytes(32).toString('hex');
     const seconds = 60 * 60 * 24;
     await store.createSession(tokenHash(token), user.id, new Date(Date.now() + seconds * 1000));
@@ -73,7 +74,7 @@ export function authRoutes(store: AuthStore, allowedOrigin: string, limiter?: Au
   });
   router.get('/me', async (req, res) => {
     const user = await sessionUser(req, store);
-    if (!user) { res.status(401).json({error:'Unauthorized'}); return; }
+    if (!user) { sendError(res, 401, 'unauthenticated'); return; }
     res.json(publicUser(user));
   });
   router.post('/logout', async (req, res) => {
