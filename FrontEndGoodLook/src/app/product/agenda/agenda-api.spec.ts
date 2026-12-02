@@ -18,6 +18,7 @@ describe('AgendaApi', () => {
     expect(request.request.params.get('weekStart')).toBe('2026-03-23');
     expect(request.request.params.get('status')).toBeNull();
     expect(request.request.params.keys()).toEqual(['businessId', 'professionalId', 'weekStart']);
+    expect(request.request.url).not.toContain('/api/appointments/agenda');
     const week = {
       timezone: 'UTC', from: '2026-03-23T00:00:00.000Z', to: '2026-03-30T00:00:00.000Z',
       hours: [], closures: [], appointments: [],
