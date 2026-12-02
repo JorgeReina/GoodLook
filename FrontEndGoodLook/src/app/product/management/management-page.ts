@@ -1,5 +1,4 @@
 import { DOCUMENT } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,6 +7,7 @@ import { firstValueFrom, forkJoin } from 'rxjs';
 import { AgendaWeek } from '../agenda/agenda-week';
 import { Closure, WorkingHour } from '../agenda/agenda-api';
 import { displayInstant } from '../agenda/week';
+import { apiErrorCode, apiErrorProperty } from '../api/api-error';
 import { SessionService } from '../session.service';
 import { StatusMessage } from '../shared/status-message';
 import { centsFromInput, localDateTime } from './input';
@@ -128,9 +128,10 @@ export class ManagementPage {
   }
 
   private showError(error: unknown, action?: Mutation) {
-    const body = error instanceof HttpErrorResponse ? error.error : null;
-    if (action && body?.code === 'impact_confirmation_required' && typeof body.impactToken === 'string') {
-      this.impact.set({ action, affectedCount: body.affectedCount, token: body.impactToken });
+    const code = apiErrorCode(error);
+    const impactToken = apiErrorProperty(error, 'impactToken');
+    if (action && code === 'impact_confirmation_required' && typeof impactToken === 'string') {
+      this.impact.set({ action, affectedCount: apiErrorProperty(error, 'affectedCount') as number, token: impactToken });
       afterNextRender(() => this.impactNotice()?.nativeElement.focus(), { injector: this.injector });
       return;
     }
@@ -139,8 +140,10 @@ export class ManagementPage {
       publication_incomplete: 'Completa la ficha y configura una oferta reservable antes de publicar.',
       invalid_input: 'Revisa los campos, los intervalos y la zona horaria.',
       forbidden: 'Tu cuenta no tiene permiso para realizar este cambio.',
+      request_too_large: 'La solicitud es demasiado grande. Reduce el contenido e inténtalo de nuevo.',
+      rate_limited: 'Se han hecho demasiados intentos. Espera unos minutos.',
     };
-    this.error.set(messages[body?.code] ?? 'No se pudo completar la operación. Vuelve a intentarlo.');
+    this.error.set(messages[code] ?? 'No se pudo completar la operación. Vuelve a intentarlo.');
   }
 
   protected async saveProfile() {

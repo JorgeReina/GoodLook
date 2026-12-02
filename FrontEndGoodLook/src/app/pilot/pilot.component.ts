@@ -2,8 +2,18 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { lastValueFrom } from 'rxjs';
+import { apiErrorCode } from '../product/api/api-error';
 import { PilotApiService, type PilotAppointment, type PilotAvailability, type PilotBusiness, type PilotProfessional, type PilotService, type PilotUser } from './pilot-api.service';
-const httpStatus = (error: unknown): number => typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number' ? error.status : 0;
+
+function authFailureMessage(code: string, fallback: string): string {
+  if (code === 'invalid_input') return 'Los datos no son válidos. Revisa nombre, correo y contraseña.';
+  if (code === 'forbidden') return 'Esta dirección no está autorizada. Abre la dirección principal de GoodLook e inténtalo de nuevo.';
+  if (code === 'account_already_exists' || code === 'conflict') return 'Ya existe una cuenta con ese correo.';
+  if (code === 'rate_limited') return 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
+  if (code === 'unavailable') return 'El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.';
+  if (code === 'request_too_large') return 'La solicitud es demasiado grande. Reduce el contenido e inténtalo de nuevo.';
+  return fallback;
+}
 
 @Component({selector:'app-pilot', standalone:true, imports:[CommonModule, FormsModule], templateUrl:'./pilot.component.html'})
 export class PilotComponent implements OnInit {
@@ -39,13 +49,7 @@ export class PilotComponent implements OnInit {
     this.busy = true; this.error = ''; this.message = '';
     try { await lastValueFrom(this.api.register(name, email, this.password)); this.password = ''; this.message = 'Cuenta creada. Inicia sesión para continuar.'; }
     catch (error) {
-      const status = httpStatus(error);
-      if (status === 400) this.error = 'Los datos no son válidos. Revisa nombre, correo y contraseña.';
-      else if (status === 403) this.error = 'Esta dirección no está autorizada. Abre la dirección principal de GoodLook e inténtalo de nuevo.';
-      else if (status === 409) this.error = 'Ya existe una cuenta con ese correo.';
-      else if (status === 429) this.error = 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
-      else if (status === 503) this.error = 'El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.';
-      else this.error = 'No se ha podido crear la cuenta. Comprueba tu conexión e inténtalo de nuevo.';
+      this.error = authFailureMessage(apiErrorCode(error), 'No se ha podido crear la cuenta. Comprueba tu conexión e inténtalo de nuevo.');
     }
     finally { this.busy = false; this.changes.markForCheck(); }
   }
@@ -53,7 +57,12 @@ export class PilotComponent implements OnInit {
     if (this.busy) return;
     this.busy = true; this.error = ''; this.message = '';
     try { this.user = await lastValueFrom(this.api.login(this.email, this.password)); this.password = ''; this.message = 'Sesión iniciada.'; }
-    catch { this.error = 'No se ha podido iniciar sesión. Comprueba tus datos.'; }
+    catch (error) {
+      const code = apiErrorCode(error);
+      this.error = code === 'invalid_credentials' || code === 'unauthenticated' || code === 'invalid_input'
+        ? 'No se ha podido iniciar sesión. Comprueba tus datos.'
+        : authFailureMessage(code, 'No se ha podido iniciar sesión. Comprueba tus datos.');
+    }
     finally { this.busy = false; this.changes.markForCheck(); }
   }
   async logout() {
@@ -94,7 +103,14 @@ export class PilotComponent implements OnInit {
       const result = await lastValueFrom(this.api.availability({businessId:this.businessId, professionalId:this.professionalId, serviceId:this.serviceId, from:from.toISOString(), to:to.toISOString()}));
       if (request === this.availabilityRequest) this.availability = result;
     } catch (error) {
-      if (request === this.availabilityRequest) this.error = httpStatus(error) === 422 ? 'Este profesional no ofrece ese servicio o no está disponible.' : 'No se pueden consultar los horarios. Inténtalo de nuevo.';
+      if (request === this.availabilityRequest) {
+        const code = apiErrorCode(error);
+        this.error = code === 'unavailable'
+          ? 'Este profesional no ofrece ese servicio o no está disponible.'
+          : code === 'rate_limited'
+            ? 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
+            : 'No se pueden consultar los horarios. Inténtalo de nuevo.';
+      }
     } finally { if (request === this.availabilityRequest) this.loadingAvailability = false; this.changes.markForCheck(); }
   }
   async reserve() {
@@ -111,10 +127,20 @@ export class PilotComponent implements OnInit {
     try {
       await lastValueFrom(this.api.createAppointment({businessId:this.businessId, professionalId:this.professionalId, serviceId:this.serviceId, startAt:this.selectedSlot, notes:this.notes || null}));
       this.message = 'Reserva confirmada.'; this.notes = ''; this.clearAvailability();
-    } catch (error) {
-      const status = httpStatus(error);
-      if (status === 409 || status === 422) this.clearAvailability();
-      this.error = status === 409 ? 'Ese horario acaba de ocuparse. Vuelve a consultar los horarios.' : status === 422 ? 'El servicio o el horario no están disponibles para ese profesional.' : status === 401 ? 'Tu sesión ha caducado. Inicia sesión de nuevo.' : 'No se ha podido crear la reserva. Revisa los datos e inténtalo de nuevo.';
+    }     catch (error) {
+      const code = apiErrorCode(error);
+      if (code === 'conflict' || code === 'slot_unavailable' || code === 'offer_changed' || code === 'unavailable') this.clearAvailability();
+      this.error = code === 'conflict' || code === 'slot_unavailable' || code === 'offer_changed'
+        ? 'Ese horario acaba de ocuparse. Vuelve a consultar los horarios.'
+        : code === 'unavailable'
+          ? 'El servicio o el horario no están disponibles para ese profesional.'
+          : code === 'unauthenticated'
+            ? 'Tu sesión ha caducado. Inicia sesión de nuevo.'
+            : code === 'rate_limited'
+              ? 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
+              : code === 'request_too_large'
+                ? 'La solicitud es demasiado grande. Reduce las notas e inténtalo de nuevo.'
+                : 'No se ha podido crear la reserva. Revisa los datos e inténtalo de nuevo.';
     } finally { this.busy = false; this.changes.markForCheck(); }
   }
   async listAppointments() {

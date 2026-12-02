@@ -29,6 +29,43 @@ describe('Pilot registration', () => {
       expect(component.busy).toBeFalse();
     });
   }
+  it('explains account_already_exists and request_too_large from the error body', async () => {
+    api.register.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { code: 'account_already_exists' },
+    })));
+    await component.register();
+    expect(component.error).toContain('Ya existe');
+    api.register.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 413, error: { code: 'request_too_large' },
+    })));
+    await component.register();
+    expect(component.error).toContain('demasiado grande');
+  });
+});
+
+describe('Pilot login', () => {
+  let api: jasmine.SpyObj<PilotApiService>;
+  let component: PilotComponent;
+  beforeEach(() => {
+    api = jasmine.createSpyObj<PilotApiService>('PilotApiService', ['login']);
+    component = new PilotComponent(api, {markForCheck: () => {}} as ChangeDetectorRef);
+    component.email = 'test@example.test'; component.password = 'test password';
+  });
+  it('explains invalid_credentials without showing the server message', async () => {
+    api.login.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 401, error: { code: 'invalid_credentials', message: 'Invalid credentials' },
+    })));
+    await component.login();
+    expect(component.error).toContain('Comprueba tus datos');
+    expect(component.error).not.toContain('Invalid credentials');
+  });
+  it('explains rate_limited on login', async () => {
+    api.login.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 429, error: { code: 'rate_limited' },
+    })));
+    await component.login();
+    expect(component.error).toContain('intentos');
+  });
 });
 
 describe('Pilot availability', () => {
@@ -58,11 +95,30 @@ describe('Pilot availability', () => {
     const startAt = new Date(Date.now() + 3600000).toISOString();
     component.availability = {timezone:'UTC', slots:[{startAt,endAt:new Date(Date.now()+5400000).toISOString()}]};
     component.selectedSlot = startAt;
-    api.createAppointment.and.returnValue(throwError(() => new HttpErrorResponse({status:409})));
+    api.createAppointment.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { code: 'conflict' },
+    })));
     await component.reserve();
     expect(api.createAppointment).toHaveBeenCalled();
     expect(component.availability).toBeNull();
     expect(component.error).toContain('ocuparse');
+  });
+  it('explains slot_unavailable and rate_limited when booking', async () => {
+    const startAt = new Date(Date.now() + 3600000).toISOString();
+    component.availability = {timezone:'UTC', slots:[{startAt,endAt:new Date(Date.now()+5400000).toISOString()}]};
+    component.selectedSlot = startAt;
+    api.createAppointment.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { code: 'slot_unavailable' },
+    })));
+    await component.reserve();
+    expect(component.error).toContain('ocuparse');
+    component.availability = {timezone:'UTC', slots:[{startAt,endAt:new Date(Date.now()+5400000).toISOString()}]};
+    component.selectedSlot = startAt;
+    api.createAppointment.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 429, error: { code: 'rate_limited' },
+    })));
+    await component.reserve();
+    expect(component.error).toContain('intentos');
   });
   it('does not submit an invented slot', async () => {
     component.selectedSlot = new Date(Date.now() + 3600000).toISOString();

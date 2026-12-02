@@ -199,6 +199,18 @@ describe('Recorrido cliente de producto', () => {
     expect(content().textContent).not.toContain('Cita confirmada');
   });
 
+  it('explica rate_limited y request_too_large al confirmar una reserva', async () => {
+    await startBooking();
+    button('Confirmar reserva').click();
+    http.expectOne('/api/bookings').flush({ code: 'rate_limited' }, { status: 429, statusText: 'Too Many Requests' });
+    render();
+    expect(content().textContent).toContain('demasiados intentos');
+    button('Confirmar reserva').click();
+    http.expectOne('/api/bookings').flush({ code: 'request_too_large' }, { status: 413, statusText: 'Payload Too Large' });
+    render();
+    expect(content().textContent).toContain('demasiado grande');
+  });
+
   it('descarta la consulta anterior cuando se elige otro profesional', async () => {
     const second = { ...professional, id: 'bea', displayName: 'Bea' };
     await harness.navigateByUrl('/reservar/studio?servicio=cut');
