@@ -18,6 +18,13 @@ h1, h2, h3 { font-family: Georgia, serif; line-height: 1.15; }
 h1 { margin: 0; font-size: clamp(2.1rem, 6vw, 3.4rem); }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--gl-green); outline-offset: 3px; }
+/* `.mdc-button` y `.mdc-button:active` ponen `outline: none` (0,2,0) y se inyectan
+   después del `:focus-visible` global. `:focus-visible:active` gana a `:active`. */
+.mdc-button:focus-visible,
+.mdc-button:focus-visible:active {
+  outline: 3px solid var(--gl-green);
+  outline-offset: 3px;
+}
 .gl-main:focus { outline-offset: -3px; }
 .gl-skip:not(:focus) { position: absolute; block-size: 1px; inline-size: 1px; clip-path: inset(50%); overflow: hidden; }
 .gl-skip:focus { position: fixed; z-index: 2; inset: .75rem auto auto .75rem; padding: .75rem; background: var(--gl-surface); }
